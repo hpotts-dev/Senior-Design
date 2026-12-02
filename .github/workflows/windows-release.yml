@@ -1,6 +1,8 @@
 name: Windows x64 release
 
 on:
+  pull_request:
+    branches: [main]
   push:
     branches: [main]
     paths:
@@ -11,6 +13,7 @@ on:
       - tests/**
       - config.example.toml
       - diagnostic_app.py
+      - postprocess_app.py
       - pid_controller.py
       - portable_launch.py
       - updater.py
@@ -21,12 +24,12 @@ permissions:
   contents: write
 
 concurrency:
-  group: windows-release
+  group: windows-release-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
   build-and-publish:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' || github.event_name == 'pull_request'
     runs-on: windows-2025
     timeout-minutes: 25
     env:
@@ -78,7 +81,10 @@ jobs:
           if ($partial.camera -notcontains 'near_field' -or $partial.camera -notcontains 'far_field') {
             throw "The extracted app did not flush partial FFT averages for both camera fields"
           }
+          & "$app/run_postprocess.cmd" --help
+          & "$app/.runtime/python.exe" -c "from beamdiag.gui import create_application; from beamdiag.postprocess_gui import PostprocessWindow; import sys; a=create_application(); w=PostprocessWindow(sys.argv[1]); w.show(); a.processEvents(); assert w.capture.images; assert w.plots['near_field'].points; assert not w.grab().isNull(); w.close()" $session
       - name: Publish the verified ZIP
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

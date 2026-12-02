@@ -18,8 +18,12 @@ def runtime(root):
 def release_version(root):
     version = (root / "VERSION").read_text(encoding="ascii").strip()
     version_key(version)
-    for name in ("updater.py", "portable_launch.py", "diagnostic_app.py", "config.example.toml",
-                 "pid_controller.py", "beamdiag/__init__.py", ".runtime/python.exe"):
+    required = ["updater.py", "portable_launch.py", "diagnostic_app.py", "config.example.toml",
+                "pid_controller.py", "beamdiag/__init__.py", ".runtime/python.exe"]
+    if version_key(version) >= (1, 1, 2):
+        required += ["postprocess_app.py", "beamdiag/postprocess.py", "beamdiag/postprocess_gui.py",
+                     "run_postprocess.cmd"]
+    for name in required:
         if not (root / name).is_file():
             raise ValueError(f"Portable release is missing {name}")
     return version
