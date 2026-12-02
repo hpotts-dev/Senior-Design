@@ -45,10 +45,11 @@ def main():
     missing = [c.role for c in cfg.cameras if c.serial not in present]
     if missing:
         raise RuntimeError(f"Configured cameras not visible: {missing}")
-    cfg = replace(cfg, recording=replace(cfg.recording, output_dir="validation/hardware_runs", start_recording=True))
+    cfg = replace(cfg, recording=replace(cfg.recording, compact_output=False, output_dir="validation/hardware_runs", start_recording=True))
     engine = DiagnosticEngine(cfg, ROOT/"config.toml", ROOT, simulated=False)
     try:
         engine.start()
+        engine.start_capture()
         if args.gui:
             os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
             from PySide6 import QtCore

@@ -168,6 +168,7 @@ class LiveCaptureTests(unittest.TestCase):
         engine = DiagnosticEngine(self.cfg, self.config, ROOT, True, launch_pid=False)
         try:
             engine.start()
+            engine.start_capture()
             worker = engine.workers["far_field"]
             wait_for(lambda: worker.latest.read() is not None)
             for camera_worker in engine.workers.values():
@@ -193,18 +194,70 @@ class LiveCaptureTests(unittest.TestCase):
         engine = DiagnosticEngine(self.cfg, self.config, ROOT, True, launch_pid=False)
         try:
             engine.start()
+            engine.start_capture()
             wait_for(lambda: all(w.latest.read() for w in engine.workers.values()))
             old = engine.session
             cfg = replace(self.cfg, display_fps=30, cameras=tuple(replace(c, width=40, height=36, pixel_format="Mono8", fps=12) for c in self.cfg.cameras),
                 recording=replace(self.cfg.recording, frame_queue_size=12, snapshot_interval_s=30))
             engine.reconfigure(cfg)
             wait_for(lambda: all(w.latest.read() for w in engine.workers.values()))
-            self.assertNotEqual(old, engine.session)
+            self.assertFalse(engine.capture_active)
             self.assertTrue(json.loads((old/"recording_summary.json").read_text())["drain_complete"])
+            engine.start_capture()
+            self.assertNotEqual(old, engine.session)
             self.assertEqual(engine.recorder.frames.maxsize, 12)
             for worker in engine.workers.values():
                 self.assertEqual(worker.latest.read().frame.image.shape, (36, 40))
                 self.assertEqual(worker.latest.read().frame.image.dtype, np.uint8)
+        finally:
+            engine.close()
+
+    def test_compact_sessions_split_disk_output_while_live_pid_continues(self):
+        cfg = replace(self.cfg, recording=replace(self.cfg.recording, compact_output=True))
+        save_config(cfg, self.config)
+        engine = DiagnosticEngine(cfg, self.config, ROOT, True)
+        output = Path(cfg.recording.output_dir)
+
+        def replies_after(count):
+            engine.poll_control()
+            return engine.publisher.received_count > count
+
+        def finish_capture():
+            capture = engine.start_capture()
+            pid = capture/"pid.csv"
+            wait_for(lambda: pid.exists() and len(table(pid)) >= 3)
+            self.assertTrue(engine.stop_capture()["drain_complete"])
+            return capture
+
+        try:
+            engine.start()
+            wait_for(lambda: replies_after(0))
+            child = engine._pid
+            self.assertFalse(output.exists())
+            first = finish_capture()
+            first_files = {(first/"pid.csv"): (first/"pid.csv").read_bytes(),
+                           (first/"centroids.csv"): (first/"centroids.csv").read_bytes()}
+            published = engine.publisher.received_count
+            wait_for(lambda: replies_after(published))
+            self.assertIs(engine._pid, child)
+            self.assertIsNone(child.poll())
+            for path, original in first_files.items():
+                self.assertEqual(path.read_bytes(), original)
+
+            second = finish_capture()
+            self.assertNotEqual(first, second)
+            self.assertIs(engine._pid, child)
+            self.assertIsNone(child.poll())
+            for path, original in first_files.items():
+                self.assertEqual(path.read_bytes(), original)
+            for capture in (first, second):
+                pid_rows = table(capture/"pid.csv")
+                centroids = table(capture/"centroids.csv")
+                self.assertGreaterEqual(len(pid_rows), 3)
+                self.assertEqual({row["camera"] for row in centroids}, {"far_field", "near_field"})
+                self.assertTrue(all(float(row["time_s"]) >= 0 for row in pid_rows+centroids))
+            self.assertLess(max(int(row["ff_frame"]) for row in table(first/"pid.csv")),
+                            min(int(row["ff_frame"]) for row in table(second/"pid.csv")))
         finally:
             engine.close()
 

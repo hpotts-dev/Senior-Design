@@ -172,6 +172,7 @@ class CaptureReportProcessTests(unittest.TestCase):
             engine = DiagnosticEngine(cfg, config, ROOT, simulated=True)
             try:
                 engine.start()
+                engine.start_capture()
                 deadline = perf_counter()+.4
                 while perf_counter() < deadline:
                     engine.poll_control()
@@ -188,7 +189,10 @@ class CaptureReportProcessTests(unittest.TestCase):
             self.assertIsNone(engine._reporter)
             self.assertTrue((engine.readable_dir/"START_HERE.html").exists())
             ff_count = sum(bool(r["Far Field Capture Time"]) for r in table(engine.readable_dir/"centroids.csv"))
-            self.assertEqual(ff_count, summary["cameras"]["far_field"]["frames"])
+            raw_ff = [row for row in table(engine.session/"beam_data.csv") if row["role"] == "far_field"]
+            self.assertGreater(ff_count, 0)
+            self.assertEqual(ff_count, len(raw_ff))
+            self.assertLessEqual(ff_count, summary["cameras"]["far_field"]["frames"])
             self.assertEqual(engine.workers["dark_field"].latest.read().measurement, None)
             self.assertTrue(any("Test warning" in row["Explanation"] for row in table(engine.readable_dir/"errors_and_warnings.csv")))
 

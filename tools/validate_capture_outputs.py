@@ -34,11 +34,12 @@ def main():
         config = Path(tmp)/"config.toml"
         config.write_text((ROOT/"config.toml").read_text().replace("port = 49152", f"port = {port}"))
         cfg = load_config(config)
-        cfg = replace(cfg, recording=replace(cfg.recording, output_dir="validation/capture_layout_runs", start_recording=True))
+        cfg = replace(cfg, recording=replace(cfg.recording, compact_output=False, output_dir="validation/capture_layout_runs", start_recording=True))
         engine = DiagnosticEngine(cfg, config, ROOT, simulated=True)
         snapshot_count = 0
         try:
             engine.start()
+            engine.start_capture()
             started = perf_counter()
             while perf_counter()-started < 8:
                 engine.poll_control()

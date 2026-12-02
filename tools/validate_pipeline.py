@@ -32,11 +32,12 @@ def main():
     cv2.setNumThreads(1)
     cv2.ocl.setUseOpenCL(False)
     cfg = load_config(ROOT/"config.toml")
-    cfg = replace(cfg, recording=replace(cfg.recording, start_recording=True, output_dir="validation/runs"))
+    cfg = replace(cfg, recording=replace(cfg.recording, compact_output=False, start_recording=True, output_dir="validation/runs"))
     engine = DiagnosticEngine(cfg, ROOT/"config.toml", ROOT, simulated=True)
     actions = {}
     try:
         engine.start()
+        engine.start_capture()
         if args.gui:
             os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
             from PySide6 import QtCore, QtWidgets

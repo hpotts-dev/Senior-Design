@@ -51,7 +51,15 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           Expand-Archive dist/BeamDiagnostics-Windows-x64.zip "$env:RUNNER_TEMP/Beam test"
           $app = "$env:RUNNER_TEMP/Beam test/BeamDiagnostics"
-          $result = & "$app/run_simulation.cmd" --duration 6
+          $idleOutput = "$env:RUNNER_TEMP/Idle beam captures"
+          $idleResult = & "$app/run_simulation.cmd" --duration 2 --output $idleOutput
+          $idle = ($idleResult -join "`n") | ConvertFrom-Json
+          if ($null -ne $idle.session -or $null -ne $idle.raw_data -or $idle.recording.frames_saved -ne 0 -or
+              $idle.timing.host_to_display_submission.count -le 0 -or $idle.udp_control_replies -le 0 -or
+              $idle.pid_process_exit_code -ne 0 -or ((Test-Path -LiteralPath $idleOutput) -and (Get-ChildItem -LiteralPath $idleOutput -Force))) {
+            throw "The extracted app did not keep the preview and PID running with capture idle"
+          }
+          $result = & "$app/run_simulation.cmd" --duration 6 --start-capture
           $summary = ($result -join "`n") | ConvertFrom-Json
           if ($summary.recording.frames_saved -le 0 -or $summary.recording.frames_dropped -or
               $summary.recording.write_errors -or !$summary.recording.drain_complete -or

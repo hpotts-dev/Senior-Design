@@ -249,6 +249,10 @@ class DiagnosticWindow(QtWidgets.QMainWindow):
         output = QtWidgets.QGroupBox()
         output_layout = QtWidgets.QVBoxLayout(output)
         output_layout.addWidget(card_title("Output Settings"))
+        self.capture_button = QtWidgets.QPushButton()
+        self.capture_button.setObjectName("captureButton")
+        self.capture_button.clicked.connect(self._toggle_capture)
+        output_layout.addWidget(self.capture_button)
         timed = QtWidgets.QHBoxLayout()
         timed.addWidget(QtWidgets.QLabel("Capture one image every"))
         self.snapshot_interval = QtWidgets.QDoubleSpinBox()
@@ -262,51 +266,101 @@ class DiagnosticWindow(QtWidgets.QMainWindow):
         self.apply_interval.clicked.connect(self._apply_snapshot_interval)
         timed.addWidget(self.apply_interval)
         output_layout.addLayout(timed)
-        view = QtWidgets.QPushButton("View Output Data")
-        view.setObjectName("viewData")
-        view.clicked.connect(lambda: QtGui.QDesktopServices.openUrl(QtCore.QUrl.fromLocalFile(str(self.engine.readable_dir))))
-        output_layout.addWidget(view)
+        self.view_output = QtWidgets.QPushButton("View Output Data")
+        self.view_output.setObjectName("viewData")
+        self.view_output.clicked.connect(self._view_output)
+        output_layout.addWidget(self.view_output)
         grid.addWidget(output, 2, 2, 2, 2)
         for col in range(4):
             grid.setColumnStretch(col, 1)
         grid.setRowStretch(0, 2)
         grid.setRowStretch(1, 4)
         grid.setRowStretch(2, 1)
-        menu = self.menuBar().addMenu("Capture")
-        self.record = menu.addAction("Record all frames (R)")
+        self.capture_menu = self.menuBar().addMenu("Capture")
+        self.record = self.capture_menu.addAction("Record all frames (R)")
         self.record.setCheckable(True)
-        self.record.setChecked(engine.recorder.recording.is_set())
-        self.record.toggled.connect(self._record)
-        menu.addAction("Snapshot (S)", self._snapshot)
-        menu.addAction("Use detected centroids (Z)", self._references)
-        self.restart_timer = QtWidgets.QPushButton("Restart snapshot timer")
-        self.restart_timer.clicked.connect(lambda: self.engine.recorder.restart_snapshot_timer())
-        menu.addAction("Restart snapshot timer", self.restart_timer.click)
+        self.record.setToolTip("Save additional images at the configured recording stride during capture.")
+        self.record.toggled.connect(engine.set_record_all)
+        self.snapshot_action = self.capture_menu.addAction("Snapshot (S)", self._snapshot)
+        self.capture_menu.addAction("Use detected centroids (Z)", self._references)
+        self.restart_timer = self.capture_menu.addAction("Restart snapshot timer", engine.restart_snapshot_timer)
         self.config_button = QtWidgets.QPushButton("Configuration")
         self.config_button.clicked.connect(self._configuration)
-        menu.addAction("Configuration…", self.config_button.click)
-        self.location = QtWidgets.QLabel(str(engine.capture_dir))
-        self.location.setToolTip(str(engine.capture_dir))
+        self.capture_menu.addAction("Configuration…", self.config_button.click)
+        self.location = QtWidgets.QLabel()
         self.statusBar().addWidget(self.location)
-        self.shortcuts = []
+        self.shortcuts = {}
         for key, callback in [("R", self.record.toggle), ("S", self._snapshot), ("Z", self._references), ("Q", self.close)]:
             shortcut = QtGui.QShortcut(QtGui.QKeySequence(key), self)
             shortcut.setContext(QtCore.Qt.ShortcutContext.WindowShortcut)
             shortcut.setAutoRepeat(False)
             shortcut.activated.connect(callback)
-            self.shortcuts.append(shortcut)
+            self.shortcuts[key] = shortcut
+        self._sync_capture_controls()
         self._tick_count = 0
         self.timer = QtCore.QTimer(self)
         self.timer.setTimerType(QtCore.Qt.TimerType.PreciseTimer)
         self.timer.timeout.connect(self.refresh)
         self.timer.start(max(1, round(1000/engine.cfg.display_fps)))
 
-    def _record(self, enabled: bool):
-        if enabled:
-            self.engine.recorder.recording.set()
-        else:
-            self.engine.recorder.recording.clear()
-        self.record.setText("Stop recording (R)" if enabled else "Record frames (R)")
+    def _sync_capture_controls(self):
+        active = self.engine.capture_active
+        label = "Stop Capture" if active else "Start Capture"
+        if self.capture_button.text() != label:
+            self.capture_button.setText(label)
+            background, hover = ("#b11f32", "#c62b3e") if active else ("#087343", "#0b8250")
+            self.capture_button.setStyleSheet(
+                f"QPushButton {{ color: white; background: {background}; font-weight: bold; padding: 12px; }}"
+                f"QPushButton:hover {{ background: {hover}; }}"
+            )
+        self.snapshot_action.setEnabled(active)
+        self.restart_timer.setEnabled(active)
+        self.shortcuts["S"].setEnabled(active)
+        self.record.blockSignals(True)
+        self.record.setChecked(self.engine.record_all)
+        self.record.blockSignals(False)
+        folder = self.engine.capture_dir
+        self.location.setText(str(folder) if folder is not None else "Capture idle")
+        self.location.setToolTip(str(folder) if folder is not None else "")
+        self.view_output.setEnabled(self.engine.readable_dir is not None)
+
+    @staticmethod
+    def _capture_issues(recording):
+        if recording["write_errors"] or recording["frames_dropped"] or recording["telemetry_dropped"]:
+            return (f"{recording['frames_dropped']} image drops, {recording['telemetry_dropped']} sample drops, "
+                    f"{recording['write_errors']} write errors. {recording['last_error']}").rstrip()
+        return ""
+
+    def _toggle_capture(self):
+        active = self.engine.capture_active
+        if active:
+            self.capture_button.setText("Stopping Capture…")
+            self.capture_button.setEnabled(False)
+            self.capture_button.repaint()
+            QtWidgets.QApplication.setOverrideCursor(QtGui.QCursor(QtCore.Qt.CursorShape.WaitCursor))
+        try:
+            if active:
+                result = self.engine.stop_capture()
+                issues = self._capture_issues(result)
+                message = ("Capture stopped." if result["drain_complete"]
+                           else "Capture stopped before all queued data was written.")
+                self.statusBar().showMessage(f"{message} {issues}".rstrip(), 8000 if issues or not result["drain_complete"] else 4000)
+            else:
+                self.engine.start_capture()
+                self.statusBar().showMessage("Capture started.", 4000)
+        except (OSError, RuntimeError, ValueError) as exc:
+            action = "stop" if active else "start"
+            self.statusBar().showMessage(f"Cannot {action} capture: {exc}", 8000)
+        finally:
+            if active:
+                QtWidgets.QApplication.restoreOverrideCursor()
+                self.capture_button.setEnabled(True)
+            self._sync_capture_controls()
+
+    def _view_output(self):
+        folder = self.engine.readable_dir
+        if folder is not None and not QtGui.QDesktopServices.openUrl(QtCore.QUrl.fromLocalFile(str(folder))):
+            self.statusBar().showMessage("Cannot open the capture folder.", 6000)
 
     def _snapshot(self):
         self.statusBar().showMessage(f"Queued {self.engine.snapshot()} snapshots", 3000)
@@ -315,7 +369,9 @@ class DiagnosticWindow(QtWidgets.QMainWindow):
         self.snapshot_interval.interpretText()
         try:
             self.engine.set_snapshot_interval(self.snapshot_interval.value())
-            self.statusBar().showMessage("Interval saved. Timed capture will run on the next frame, then repeat at this interval.", 6000)
+            message = ("Interval saved. Timed images resume on the next frame." if self.engine.capture_active
+                       else "Interval saved for the next capture.")
+            self.statusBar().showMessage(message, 6000)
         except (ValueError, OSError) as exc:
             self.statusBar().showMessage(f"Cannot save interval: {exc}", 8000)
 
@@ -339,6 +395,9 @@ class DiagnosticWindow(QtWidgets.QMainWindow):
     def _configuration_applying(self, active):
         self._config_applying = active
         self.centralWidget().setEnabled(not active)
+        self.capture_menu.setEnabled(not active)
+        for key in ("R", "S", "Z"):
+            self.shortcuts[key].setEnabled(not active)
         if active:
             self.timer.stop()
             for role, dialog in self.settings_dialogs.items():
@@ -355,6 +414,7 @@ class DiagnosticWindow(QtWidgets.QMainWindow):
                 self.feedback_dialog.deleteLater()
                 self.feedback_dialog = None
         else:
+            self._sync_capture_controls()
             self.timer.start(max(1, round(1000/self.engine.cfg.display_fps)))
 
     def _configuration_applied(self):
@@ -362,7 +422,6 @@ class DiagnosticWindow(QtWidgets.QMainWindow):
             panel.last_sequence = -1
             panel.editor_revision = None
         self.snapshot_interval.setValue(self.engine.cfg.recording.snapshot_interval_s)
-        self.location.setText(str(self.engine.capture_dir))
         self.episodes = 0
 
     def _references(self):
@@ -531,13 +590,11 @@ class DiagnosticWindow(QtWidgets.QMainWindow):
         r, p = stats["recording"], stats["control"]
         self.status.setText(f"Current output · {p['state']}\nX  {p['x']:+.5f}    Y  {p['y']:+.5f}\nNormalized")
         self.status.setToolTip(p["reason"])
-        if r["write_errors"] or r["frames_dropped"] or r["telemetry_dropped"]:
-            self.statusBar().showMessage(f"Capture: {r['frames_dropped']} image drops, "
-                f"{r['telemetry_dropped']} sample drops, {r['write_errors']} write errors. {r['last_error']}")
-        self.record.blockSignals(True)
-        self.record.setChecked(r["recording"])
-        self.record.setText("Stop recording (R)" if r["recording"] else "Record frames (R)")
-        self.record.blockSignals(False)
+        active = self.engine.capture_active
+        if active and (issues := self._capture_issues(r)):
+            self.statusBar().showMessage(f"Capture: {issues}")
+        if self.snapshot_action.isEnabled() != active or self.record.isChecked() != self.engine.record_all:
+            self._sync_capture_controls()
 
     def closeEvent(self, event):
         if self._config_applying:

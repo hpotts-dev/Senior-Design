@@ -42,7 +42,7 @@ def main():
         config = Path(tmp)/"config.toml"
         config.write_text((ROOT/"config.toml").read_text().replace("port = 49152", f"port = {port}"))
         cfg = load_config(config)
-        cfg = replace(cfg, recording=replace(cfg.recording, start_recording=True, output_dir="validation/low_fps_runs"))
+        cfg = replace(cfg, recording=replace(cfg.recording, compact_output=False, start_recording=True, output_dir="validation/low_fps_runs"))
         engine = DiagnosticEngine(cfg, config, ROOT, simulated=not args.hardware)
         stages, failures = [], []
         worker = engine.workers["dark_field"]
@@ -81,6 +81,7 @@ def main():
 
         try:
             engine.start()
+            engine.start_capture()
             wait_for(lambda: all(w.controls.read()["ready"] for w in engine.workers.values()), timeout=10)
             measure(10, 6)
             measure(5, 4)  # Force routine 100 ms polling timeouts between 200 ms frames.

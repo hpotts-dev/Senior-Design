@@ -47,7 +47,7 @@ def main():
         config_path = Path(tmp)/"config.toml"
         config_path.write_text(re.sub(r"(?m)^port\s*=\s*\d+", f"port = {port}", (ROOT/"config.toml").read_text()))
         cfg = load_config(config_path)
-        cfg = replace(cfg, recording=replace(cfg.recording, start_recording=True, output_dir="validation/live_settings_runs"))
+        cfg = replace(cfg, recording=replace(cfg.recording, compact_output=False, start_recording=True, output_dir="validation/live_settings_runs"))
         engine = DiagnosticEngine(cfg, config_path, ROOT, simulated=not args.hardware)
         initial = {c.role: live_values(c) for c in cfg.cameras}
         stages, errors = {}, []
@@ -55,6 +55,7 @@ def main():
         window = None
         try:
             engine.start()
+            engine.start_capture()
             window = DiagnosticWindow(engine)
             window.show()
 

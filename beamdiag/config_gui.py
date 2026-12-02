@@ -30,8 +30,9 @@ class ConfigDialog(QtWidgets.QDialog):
         self.setWindowTitle("Edit all configuration settings")
         self.resize(920, 760)
         layout = QtWidgets.QVBoxLayout(self)
-        label = QtWidgets.QLabel(f"{engine.config_path}\nSave & Apply validates all settings, finishes the current capture, and starts a new capture folder. "
-            "Camera feeds pause briefly; the application stays open. Exposure/FPS controls and snapshot timing can also be changed directly without this restart.")
+        label = QtWidgets.QLabel(f"{engine.config_path}\nSave & Apply validates all settings and finishes any active capture. "
+            "Camera feeds pause briefly. Press Start Capture to collect data after applying settings. "
+            "You can change exposure, frame rate and snapshot timing directly without restarting the camera feeds.")
         label.setWordWrap(True)
         layout.addWidget(label)
         self.editor = QtWidgets.QPlainTextEdit()
@@ -85,7 +86,7 @@ class ConfigDialog(QtWidgets.QDialog):
         self.editor.setReadOnly(False)
         for button in (self.validate_button, self.reload_button, self.apply_button):
             button.setEnabled(True)
-        self.notice.setText(f"Apply failed: {error}" if error else "Configuration saved and applied. A new capture is running.")
+        self.notice.setText(f"Apply failed: {error}" if error else "Configuration saved and applied.")
         self.applied.emit()
         self.applying.emit(False)
 

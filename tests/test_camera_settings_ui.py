@@ -25,7 +25,6 @@ class CameraSettingsUITests(unittest.TestCase):
         self.source.open()
         self.worker.info = self.source.info
         self.worker._publish_controls(self.source)
-        self.engine.recorder.start()
         self.window._camera_settings("far_field")
         self.dialog = self.window.settings_dialogs["far_field"]
         self.app.processEvents()
@@ -215,7 +214,6 @@ class DarkFieldSettingsUITests(unittest.TestCase):
         self.source.open()
         self.worker.info = self.source.info
         self.worker._publish_controls(self.source)
-        self.engine.recorder.start()
 
     def tearDown(self):
         self.fixture.tearDown()

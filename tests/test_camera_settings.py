@@ -191,6 +191,7 @@ class WorkerSettingsTests(unittest.TestCase):
         return worker.controls.read()
 
     def test_hardware_updates_run_on_owner_worker_and_are_logged(self):
+        self.engine.start_capture()
         source = self.sources["far_field"]
         state = self.apply_and_wait("far_field", {"exposure_us": 500, "gain": 6, "fps": 25, "threshold": 12})
         self.assertEqual(state["status"], "applied")

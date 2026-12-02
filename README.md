@@ -23,11 +23,12 @@ If you are using a release older than **v1.1.0**, download and extract the curre
 - Click an NF or FF image to set its reference. The red X and blue Y traces show centroid minus reference over the last three seconds. Displacement uses inches when the plane scale is known and pixels otherwise. RMS is the root mean square radial displacement, PV is its peak-to-valley range, and Δ is the current radius.
 - Open **PID → Settings** for gains, limits and timing. For hardware, open **Capture → Configuration** and set each NF/FF camera’s `plane_mm_per_pixel` to its measured 2×2 transform into the same transverse coordinate system. Set `pid.plane_separation_mm` to the positive axial distance between the imaged planes. The per-axis angle in µrad is `1e6 × atan2(FF displacement − NF displacement, plane separation)`, with lengths in mm. Each input uses its own reference. The software pairs each sample once, checks the age of the older sample, and holds output at zero on invalid or expired feedback. Simulation uses 0.00345 mm/px and 200 mm unless overridden.
 - **Show DF** opens the live image and its settings. A mean native frame brightness above the configured limit for the hold time changes **OK** to **BAD** and opens one alert per episode. Defaults are 100 DN and 0.5 s. Set the limit against the normal dark-field signal at your operating exposure and gain. Live camera edits last for the session. Use **Capture → Configuration → Save & Apply** to retain them.
-- **Output Settings** controls the timed image cadence for all three cameras. New installations start at five seconds. Press **S** for an extra snapshot. **Capture → Record all frames** explicitly enables additional images at the configured recording stride.
+- The dashboard opens with live previews and no capture running. Click the green **Start Capture** button to save data and images. Click the red **Stop Capture** button to finish the session while the dashboard stays live. Saving and applying a full configuration also finishes an active capture.
+- **Output Settings** controls the timed image cadence for all three cameras. New installations start at five seconds. During capture, press **S** for an extra snapshot or select **Capture → Record all frames** to save additional images at the configured recording stride.
 
 ## Capture files
 
-**View Output Data** opens the current timestamped folder. Compact capture starts with the first measurement.
+**View Output Data** opens the active or most recent capture folder. Each press of **Start Capture** creates a new folder named for the local start time. Image and measurement times are relative to that start.
 
 | File | Contents |
 | --- | --- |
@@ -37,7 +38,7 @@ If you are using a release older than **v1.1.0**, download and extract the curre
 | `images/<camera>/` | One lossless native-depth PNG per selected exposure, with elapsed time and frame ID in the name. |
 | `session.json` | Capture start time, simulation flag, spatial transforms and plane separation. |
 
-The FFT uses acquisition timestamps to interpolate each uninterrupted run of valid samples onto the camera sampling grid. Complete, mean-subtracted Hann windows span up to three seconds or 256 samples. The graphs show the running average of one-sided magnitudes, which preserves peaks even when phase varies between windows. With 12 fps, the highest measurable frequency is 6 Hz. A gap or reference change starts a fresh segment. The default CSV interval is 60 seconds. Change it in **NF, FF or DF Settings → NF + FF spectrum average → Save FFT interval**. Closing capture flushes the last interval. At least four contiguous valid samples are needed for a spectrum.
+The FFT uses acquisition timestamps to interpolate each uninterrupted run of valid samples onto the camera sampling grid. Complete, mean-subtracted Hann windows span up to three seconds or 256 samples. The graphs show the running average of one-sided magnitudes, which preserves peaks even when phase varies between windows. With 12 fps, the highest measurable frequency is 6 Hz. A gap or reference change starts a fresh segment. The default CSV interval is 60 seconds. Change it in **NF, FF or DF Settings → NF + FF spectrum average → Save FFT interval**. Stopping capture or closing the dashboard flushes the last interval. At least four contiguous valid samples are needed for a spectrum.
 
 Set `recording.compact_output = false` only when you need the previous raw-stream and report layout. The legacy capture guides describe that format.
 
@@ -63,6 +64,8 @@ py -3.12 -m venv .venv
 ```
 
 The build writes **dist/BeamDiagnostics-Windows-x64.zip** and its SHA-256 checksum. The ZIP includes the Python runtime, pinned libraries, and fresh camera settings. [Full user guide](USER_GUIDE.md) · [Third-party software](THIRD_PARTY.md)
+
+For unattended runs, pass **--headless** to capture without the dashboard or **--start-capture** to launch the dashboard with a capture already running. **--record** starts a capture with additional raw-frame recording enabled.
 
 ## Publish a portable release
 

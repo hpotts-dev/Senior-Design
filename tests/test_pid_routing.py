@@ -41,8 +41,9 @@ class FarFieldPIDRoutingTests(unittest.TestCase):
             for role in ROLES:
                 cfg, frame, _ = self.measurement(role, blank=role == PID_SOURCE_ROLE and far_field_mode == "invalid")
                 stop = Event()
-                engine = SimpleNamespace(stop=stop, session=Path(tmp), simulated=False, publisher=publisher,
-                                         recorder=recorder, cfg=app, approach=approach, dark_field=dark)
+                engine = SimpleNamespace(stop=stop, simulated=False, publisher=publisher,
+                                         submit_frame=recorder.submit, submit_capture_event=recorder.submit_event,
+                                         record_camera_info=Mock(), cfg=app, approach=approach, dark_field=dark)
                 source = Mock(info={"backend": "test"})
                 source.control_state.return_value = {"values": live_values(cfg), "capabilities": {}, "resulting_fps": cfg.fps}
 

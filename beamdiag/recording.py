@@ -28,13 +28,16 @@ from .live_output import CaptureClock, CentroidTable, IMAGE_HEADER, ERROR_HEADER
 log = logging.getLogger(__name__)
 
 
-def create_session(cfg: AppConfig, root: Path, simulated: bool, *, compact=False) -> Path:
+def create_session(cfg: AppConfig, root: Path, simulated: bool, *, compact=False,
+                   started_ns=None, started_utc=None) -> Path:
     """Create a date/time-only capture folder and return its raw-data directory."""
     base = Path(cfg.recording.output_dir)
     if not base.is_absolute():
         base = root/base
-    started_ns = perf_counter_ns()
-    started_utc = datetime.now(timezone.utc)
+    if started_ns is None:
+        started_ns = perf_counter_ns()
+    if started_utc is None:
+        started_utc = datetime.now(timezone.utc)
     local = started_utc.astimezone()  # Use the local timezone configured on the capture computer.
     stamp = local
     while True:
@@ -77,15 +80,28 @@ class LogEvent:
     traceback: str = ""
 
 
+@dataclass(frozen=True, slots=True)
+class CameraInfoEvent:
+    role: str
+    info: dict
+    host_ns: int
+
+
 class CaptureLogHandler(logging.Handler):
     """Preserve warnings/errors without disk work in camera or UI threads."""
-    def __init__(self, recorder):
+    def __init__(self, submit_event):
         super().__init__(logging.WARNING)
-        self.recorder = recorder
+        self.submit_event = submit_event
 
     def emit(self, record):
         traceback = logging.Formatter().formatException(record.exc_info) if record.exc_info else ""
-        self.recorder.submit_event(LogEvent(perf_counter_ns(), record.levelname, record.name, record.getMessage(), traceback))
+        self.submit_event(LogEvent(perf_counter_ns(), record.levelname, record.name, record.getMessage(), traceback))
+
+
+def recording_counts():
+    return {"frames_saved": 0, "frames_dropped": 0, "telemetry_dropped": 0,
+            "png_frames_saved": 0, "write_errors": 0, "last_error": "", "last_write_ms": 0.0,
+            "save_deadline_misses": 0}
 
 
 class AsyncRecorder:
@@ -107,10 +123,7 @@ class AsyncRecorder:
             self.recording.set()
         self._stop = Event()
         self._lock = Lock()
-        self._counts = {"frames_saved": 0, "frames_dropped": 0, "telemetry_dropped": 0,
-                        "png_frames_saved": 0,
-                        "write_errors": 0, "last_error": "", "last_write_ms": 0.0,
-                        "save_deadline_misses": 0}
+        self._counts = recording_counts()
         self._save_latencies = deque(maxlen=4096)
         self._target_ms = cfg.latency_target_ms
         self._threads = [Thread(target=self._frame_loop, name="frame-writer", daemon=True),
@@ -354,6 +367,9 @@ class AsyncRecorder:
                     table.expire(perf_counter_ns())
                     continue
                 try:
+                    if isinstance(m, CameraInfoEvent):
+                        (self.session/f"camera_{m.role}.json").write_text(json.dumps(m.info, indent=2), encoding="utf-8")
+                        continue
                     if isinstance(m, LogEvent):
                         events_file.write(json.dumps({name: getattr(m, name) for name in m.__dataclass_fields__})+"\n")
                         events_file.flush()

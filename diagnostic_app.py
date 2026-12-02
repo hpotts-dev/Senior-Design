@@ -20,7 +20,7 @@ import cv2
 from beamdiag.config import load_config, bandwidth_report, validate
 from beamdiag.cameras import discover_basler
 from beamdiag.runtime import DiagnosticEngine
-from beamdiag.windows_paths import default_config_path, ensure_config, resolve_recording_path
+from beamdiag.windows_paths import default_config_path, ensure_config
 
 ROOT = Path(__file__).resolve().parent
 log = logging.getLogger("diagnostic")
@@ -35,7 +35,8 @@ def main() -> int:
     parser.add_argument("--check-config", action="store_true", help="Validate configuration and estimate bandwidth")
     parser.add_argument("--headless", action="store_true", help="Acquisition, analysis, recording and PID without GUI")
     parser.add_argument("--duration", type=float, default=0, help="Automatically stop after this many seconds")
-    parser.add_argument("--record", action="store_true", help="Record raw frames immediately")
+    parser.add_argument("--start-capture", action="store_true", help="Start a GUI capture on launch")
+    parser.add_argument("--record", action="store_true", help="Start a capture with all-frame recording enabled")
     parser.add_argument("--output", type=Path, help="Override the captures parent folder")
     parser.add_argument("--no-pid", action="store_true", help="Do not launch PID; measurements still go to standalone PID")
     parser.add_argument("--wait-report", action="store_true", help="Compatibility option; readable files are now written live and always drained on exit")
@@ -74,16 +75,16 @@ def main() -> int:
                 return 1
             config_path, cfg = configured, load_config(configured)
         if not args.headless:
-            # Diagnose a missing GUI dependency before starting acquisition or making a session folder.
+            # Diagnose a missing GUI dependency before starting acquisition.
             from beamdiag.gui import run_gui
-        if args.record:
-            cfg = replace(cfg, recording=replace(cfg.recording, start_recording=True))
-        cfg = resolve_recording_path(cfg, config_path, args.output)
-        engine = DiagnosticEngine(cfg, config_path, ROOT, args.simulate, not args.no_pid)
+        engine = DiagnosticEngine(cfg, config_path, ROOT, args.simulate, not args.no_pid,
+                                  resolve_output_from_config=True, output_override=args.output)
         try:
             engine.start()
             for signum in (signal.SIGINT, signal.SIGTERM):
                 signal.signal(signum, lambda *_: engine.stop.set())
+            if args.headless or args.start_capture or args.record:
+                engine.start_capture()
             if args.headless:
                 started = perf_counter()
                 while not engine.stop.wait(0.01):
@@ -94,11 +95,16 @@ def main() -> int:
                 run_gui(engine, args.duration)
         finally:
             summary = engine.close()
-            if args.wait_report:
+            if args.wait_report and engine.session is not None:
                 engine.wait_for_readable_report()
-                if (engine.session/"summary.json").exists():
-                    summary = json.loads((engine.session/"summary.json").read_text(encoding="utf-8"))
-            print(json.dumps({"session": str(engine.capture_dir), "raw_data": str(engine.session), **summary}, indent=2))
+                summary_path = engine.session / "summary.json"
+                if summary_path.exists():
+                    summary = json.loads(summary_path.read_text(encoding="utf-8"))
+            print(json.dumps({
+                **summary,
+                "session": str(engine.capture_dir) if engine.capture_dir is not None else None,
+                "raw_data": str(engine.session) if engine.session is not None else None,
+            }, indent=2))
         healthy = all(w._frames for w in engine.workers.values())
         if not args.no_pid:
             healthy = healthy and summary.get("pid_process_exit_code") == 0 and summary.get("udp_control_replies", 0) > 0

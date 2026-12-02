@@ -34,7 +34,7 @@ def main():
         cfg = load_config(config)
         # Operator dark references belong to physical cameras, not this simulation.
         cfg = replace(cfg, cameras=tuple(replace(c, background_file="") for c in cfg.cameras),
-                      recording=replace(cfg.recording, start_recording=True,
+                      recording=replace(cfg.recording, compact_output=False, start_recording=True,
                                              output_dir="validation/feedback_runs"))
         app = create_application()
         engine = DiagnosticEngine(cfg, config, ROOT, simulated=True)
@@ -42,6 +42,7 @@ def main():
         window = None
         try:
             engine.start()
+            engine.start_capture()
             window = DiagnosticWindow(engine)
             window.show()
             window._feedback_settings()

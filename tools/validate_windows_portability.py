@@ -47,7 +47,8 @@ def main():
             port = probe.getsockname()[1]
         config = workspace/"Profiles (新しい)"/"my cameras.toml"
         cfg = load_config(app/"config.toml")
-        save_config(replace(cfg, pid=replace(cfg.pid, port=port)), config)
+        save_config(replace(cfg, pid=replace(cfg.pid, port=port),
+                            recording=replace(cfg.recording, compact_output=False)), config)
         def launch(script, *args):
             # All file names are controlled workspace paths; list2cmdline quotes
             # spaces/Unicode, and the outer quotes satisfy cmd /s /c batch rules.
@@ -59,7 +60,7 @@ def main():
             raise RuntimeError(readiness.stdout+readiness.stderr)
         doctor = json.loads(readiness.stdout)
         result = launch("run_simulation.cmd", "--config", config, "--duration", "3",
-                        "--record", "--wait-report", "--output", app/"Captured beams (測定)")
+                        "--start-capture", "--record", "--wait-report", "--output", app/"Captured beams (測定)")
         if result.returncode:
             raise RuntimeError(result.stdout+result.stderr)
         summary = json.loads(result.stdout)
