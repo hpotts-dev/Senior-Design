@@ -1,7 +1,7 @@
 """Bounded, nonblocking producer queues; append-only NPY streams avoid per-frame file creation."""
 from __future__ import annotations
 
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, fields, replace
 from collections import deque
 from contextlib import ExitStack, contextmanager
 from datetime import datetime, timezone, timedelta
@@ -12,16 +12,15 @@ from time import perf_counter_ns
 import csv
 import json
 import logging
-import cv2
 import numpy as np
 
 from .alignment import DisplacementSeries, plane_distance, plane_matrix
-from .config import AppConfig, ROLES, PIXEL_BITS
+from .config import AppConfig, ROLES
 from .model import DiagnosticFrame, Measurement
 from .timing import percentiles
 from .camera_settings import SettingsEvent
 from .capture_layout import RAW_FOLDER, READABLE_FOLDER
-from .image_io import write_png
+from .image_io import write_capture_image, validate_saved_roi
 from .frame_io import write_npy_record
 from .live_output import CaptureClock, CentroidTable, IMAGE_HEADER, ERROR_HEADER, initialize_readable
 
@@ -100,7 +99,7 @@ class CaptureLogHandler(logging.Handler):
 
 def recording_counts():
     return {"frames_saved": 0, "frames_dropped": 0, "telemetry_dropped": 0,
-            "png_frames_saved": 0, "write_errors": 0, "last_error": "", "last_write_ms": 0.0,
+            "png_frames_saved": 0, "tiff_frames_saved": 0, "write_errors": 0, "last_error": "", "last_write_ms": 0.0,
             "save_deadline_misses": 0}
 
 
@@ -213,7 +212,8 @@ class AsyncRecorder:
                 writer.writerow(["role", "sequence", "received_ns", "camera_timestamp_ticks", "kind", "path",
                                  "width", "height", "dtype", "sensor_offset_x", "sensor_offset_y",
                                  "sdk_skipped", "queue_wait_ms", "write_ms", "byte_offset", "record_bytes",
-                                 "host_to_saved_ms", "background_reference"])
+                                 "host_to_saved_ms", "background_reference", "source_width", "source_height",
+                                 "saved_roi_x", "saved_roi_y"])
                 f.flush()
                 while not self._stop.is_set() or not self.frames.empty():
                     try:
@@ -222,6 +222,13 @@ class AsyncRecorder:
                         continue
                     try:
                         frame = item.frame
+                        source_height, source_width = frame.image.shape
+                        roi = validate_saved_roi(item.saved_image_roi, source_width, source_height)
+                        if roi:
+                            x, y, w, h = roi
+                            frame = replace(frame, image=frame.image[y:y+h, x:x+w],
+                                            sensor_offset_x=frame.sensor_offset_x+x,
+                                            sensor_offset_y=frame.sensor_offset_y+y)
                         started = perf_counter_ns()
                         offset, record_bytes = 0, 0
                         if self.cfg.format == "npy_stream" and kind == "record":
@@ -249,13 +256,19 @@ class AsyncRecorder:
                             record_bytes = handle.tell()-offset
                         else:
                             fmt = "npy" if self.cfg.format == "npy_stream" else self.cfg.format
+                            if fmt == "png":
+                                fmt = "tiff"  # Retain old configurations while making new image files uncompressed.
                             relative = Path("frames")/frame.role/f"{frame.sequence:010d}_{frame.received_ns}_{kind}_{queued}.{fmt}"
                             target = self.session/relative
                             if fmt == "npy":
                                 with target.open("wb", buffering=0) as handle:
                                     write_npy_record(handle, frame.image)
-                            elif not write_png(target, frame.image):
-                                raise OSError(f"Image encoder failed: {target}")
+                            else:
+                                write_capture_image(target, item.frame.image,
+                                    self.camera_configs[frame.role].pixel_format, item.saved_image_roi,
+                                    {"role": frame.role, "sequence": frame.sequence,
+                                     "time_s": self.clock.time(frame.received_ns)[1],
+                                     "sensor_origin": [item.frame.sensor_offset_x, item.frame.sensor_offset_y]})
                             record_bytes = target.stat().st_size
                         completed = perf_counter_ns()
                         elapsed = (completed-started)/1e6
@@ -263,7 +276,8 @@ class AsyncRecorder:
                                          kind, relative.as_posix(), frame.image.shape[1], frame.image.shape[0],
                                          str(frame.image.dtype), frame.sensor_offset_x, frame.sensor_offset_y,
                                          frame.skipped, (started-queued)/1e6, elapsed, offset, record_bytes,
-                                         (completed-frame.received_ns)/1e6, item.background_file])
+                                         (completed-frame.received_ns)/1e6, item.background_file, source_width, source_height,
+                                         roi[0] if roi else 0, roi[1] if roi else 0])
                         f.flush()  # Even a busy queue must leave a recoverable index during acquisition.
                         with self._lock:
                             self._counts["frames_saved"] += 1
@@ -274,7 +288,7 @@ class AsyncRecorder:
                         if kind != "record":
                             self._write_readable_image(item, kind, queued, relative, offset, images_writer)
                             images_file.flush()
-                            self._count("png_frames_saved")
+                            self._count("tiff_frames_saved")
                     except Exception as exc:
                         self._error(exc)
                     finally:
@@ -287,20 +301,16 @@ class AsyncRecorder:
 
     def _write_readable_image(self, item, kind, queued, raw_relative, offset, writer):
         frame = item.frame
-        image = item.corrected_image if item.corrected_image is not None else frame.image
+        image = frame.image
         folder = self.readable/"images"/frame.role
         folder.mkdir(parents=True, exist_ok=True)
-        target = folder/f"frame_{frame.sequence:010d}_{kind}_{queued}.png"
-        if not write_png(target, image):
-            raise OSError(f"Cannot encode {target}")
+        target = folder/f"frame_{frame.sequence:010d}_{kind}_{queued}.tiff"
+        write_capture_image(target, image, self.camera_configs[frame.role].pixel_format,
+            item.saved_image_roi, {"role": frame.role, "sequence": frame.sequence,
+                "received_ns": frame.received_ns, "time_s": self.clock.time(frame.received_ns)[1],
+                "sensor_origin": [frame.sensor_offset_x, frame.sensor_offset_y]})
         preview = target
-        scale = "Native 8-bit values"
-        if image.dtype == np.uint16:
-            bits = PIXEL_BITS[self.camera_configs[frame.role].pixel_format]
-            preview = target.with_stem(target.stem+"_display")
-            if not write_png(preview, cv2.convertScaleAbs(image, alpha=255/((1 << bits)-1))):
-                raise OSError(f"Cannot encode {preview}")
-            scale = f"Display only: 0..{(1 << bits)-1} to 0..255; native PNG retains original precision"
+        scale = "Native DN, uncompressed TIFF; use post-processing auto contrast for viewing"
         local, elapsed = self.clock.time(frame.received_ns)
         writer.writerow([local, elapsed, frame.role.replace("_", " ").title(), frame.sequence, kind,
             target.relative_to(self.readable).as_posix(), preview.relative_to(self.readable).as_posix(),

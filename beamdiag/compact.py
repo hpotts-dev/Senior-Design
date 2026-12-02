@@ -1,9 +1,9 @@
-"""Streaming capture with one copy of each measurement and native PNG."""
+"""Streaming capture with one copy of each measurement and uncompressed native TIFF."""
 import csv
 from queue import Empty
 from time import perf_counter_ns
 from .recording import AsyncRecorder
-from .image_io import write_png
+from .image_io import write_capture_image
 
 
 class CompactRecorder(AsyncRecorder):
@@ -25,10 +25,13 @@ class CompactRecorder(AsyncRecorder):
                     folder = self.session/"images"/frame.role
                     folder.mkdir(parents=True, exist_ok=True)
                     elapsed = self.clock.time(frame.received_ns)[1]
-                    path = folder/f"{elapsed:.6f}s_{frame.sequence}_{kind}_{queued}.png"
-                    write_png(path, frame.image)
+                    path = folder/f"{elapsed:.6f}s_{frame.sequence}_{kind}_{queued}.tiff"
+                    write_capture_image(path, frame.image, self.camera_configs[frame.role].pixel_format,
+                        item.saved_image_roi, {"role": frame.role, "sequence": frame.sequence,
+                            "received_ns": frame.received_ns, "time_s": elapsed, "kind": kind,
+                            "sensor_origin": [frame.sensor_offset_x, frame.sensor_offset_y]})
                     self._count("frames_saved")
-                    self._count("png_frames_saved")
+                    self._count("tiff_frames_saved")
                     with self._lock:
                         self._save_latencies.append((perf_counter_ns()-frame.received_ns)/1e6)
                 except Exception as exc:

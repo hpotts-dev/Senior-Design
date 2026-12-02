@@ -100,7 +100,7 @@ def install_dependencies(executable, root=ROOT, wheelhouse=None):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--mode", choices=("setup", "simulate", "basler", "cameras", "doctor"), default="simulate")
+    parser.add_argument("--mode", choices=("setup", "simulate", "basler", "cameras", "doctor", "postprocess"), default="simulate")
     parser.add_argument("--wheelhouse", type=Path, help="Folder of Windows x64 wheels for offline setup")
     args, forwarded = parser.parse_known_args(argv)
     try:
@@ -125,7 +125,8 @@ def main(argv=None):
         if not okay:
             raise RuntimeError("The environment is incomplete or DLLs could not load. Run setup.cmd on this PC.\n"+detail)
         switches = ["--simulate"] if args.mode == "simulate" else (["--configure-cameras"] if args.mode == "cameras" else [])
-        return subprocess.call([str(executable), str(ROOT/"diagnostic_app.py"), *switches, *forwarded],
+        entry = "postprocess_app.py" if args.mode == "postprocess" else "diagnostic_app.py"
+        return subprocess.call([str(executable), str(ROOT/entry), *switches, *forwarded],
                                cwd=ROOT, env=isolated_environment())
     except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
         print(f"Setup/launch failed: {exc}\nSee WINDOWS_SETUP.md for installation and transfer instructions.", file=sys.stderr)

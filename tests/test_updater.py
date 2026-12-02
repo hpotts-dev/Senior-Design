@@ -101,6 +101,13 @@ class UpdaterTests(unittest.TestCase):
         self.assertEqual(launch.call_args.args[0][0], str(target))
         self.assertEqual(launch.call_args.kwargs["env"]["BEAMDIAG_CONFIG"], str(self.root / "custom.toml"))
 
+    def test_postprocessing_launch_resolves_entry_inside_selected_release(self):
+        with patch.dict(os.environ, {"BEAMDIAG_SKIP_UPDATE": "1"}), patch(
+                "updater.subprocess.call", return_value=0) as launch:
+            updater.main([str(self.root), "postprocess_app.py", "a capture folder"])
+        self.assertEqual(launch.call_args.args[0][3:],
+                         [str(self.root / "postprocess_app.py"), "a capture folder"])
+
     def test_current_release_is_checked_without_downloading_again(self):
         with self.mock_release() as network, patch("updater.subprocess.run") as preflight:
             updater.install_update(self.root, version_key("1.2.0"))

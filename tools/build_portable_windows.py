@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 LAUNCHERS = {
     "run_simulation": "diagnostic_app.py --simulate",
     "run_basler": "diagnostic_app.py",
+    "run_postprocess": "postprocess_app.py",
     "configure_cameras": "diagnostic_app.py --configure-cameras",
     "check_windows": "-m beamdiag.doctor",
 }
@@ -52,10 +53,10 @@ def main():
         (runtime / "python312._pth").write_text(
             "Lib\nDLLs\nLib/site-packages\n..\n", encoding="ascii")
         shutil.copytree(ROOT / "beamdiag", stage / "beamdiag", ignore=IGNORE)
-        for name in ("diagnostic_app.py", "pid_controller.py", "portable_launch.py", "updater.py",
+        for name in ("diagnostic_app.py", "postprocess_app.py", "pid_controller.py", "portable_launch.py", "updater.py",
                      "VERSION", "config.example.toml",
                      "README.md", "NETWORK_SETUP.md", "LIVE_CAPTURE_GUIDE.md",
-                     "USER_GUIDE.md", "THIRD_PARTY.md", "requirements-release.txt"):
+                     "USER_GUIDE.md", "POST_PROCESSING.md", "THIRD_PARTY.md", "requirements-release.txt"):
             shutil.copy2(ROOT / name, stage)
         shutil.copytree(ROOT / "licenses", stage / "licenses")
         shutil.copy2(ROOT / "config.example.toml", stage / "config.toml")

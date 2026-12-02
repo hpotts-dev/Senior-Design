@@ -3,11 +3,12 @@ from dataclasses import asdict, dataclass, replace
 import math
 
 from .config import CameraConfig, PIXEL_BITS
+from .image_io import validate_saved_roi
 
 ACQUISITION_FIELDS = ("exposure_us", "gain", "fps")
 DETECTION_FIELDS = ("background", "threshold", "min_flux", "saturation_level", "max_saturated_fraction")
 DF_FIELDS = ("df_mean_limit_dn", "df_hold_s")
-LIVE_FIELDS = ACQUISITION_FIELDS+DETECTION_FIELDS+DF_FIELDS
+LIVE_FIELDS = ACQUISITION_FIELDS+DETECTION_FIELDS+DF_FIELDS+("saved_image_roi",)
 
 
 def live_values(cfg: CameraConfig) -> dict:
@@ -19,9 +20,12 @@ def with_live_settings(cfg: CameraConfig, patch: dict) -> CameraConfig:
     if unknown:
         raise ValueError(f"Unsupported live settings: {', '.join(sorted(unknown))}")
     for name, value in patch.items():
+        if name == "saved_image_roi":
+            validate_saved_roi(value, cfg.width, cfg.height)
+            continue
         if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
             raise ValueError(f"{name} must be a finite number")
-    updated = replace(cfg, **patch)
+    updated = replace(cfg, **{k: tuple(v) if k == "saved_image_roi" else v for k, v in patch.items()})
     if min(updated.exposure_us, updated.fps) <= 0 or min(updated.gain, updated.background, updated.threshold, updated.min_flux) < 0:
         raise ValueError("Exposure and FPS must be positive; gain and detection settings must be nonnegative")
     if updated.df_mean_limit_dn < 0 or updated.df_hold_s <= 0:

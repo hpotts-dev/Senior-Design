@@ -293,8 +293,8 @@ class DataFlowTests(unittest.TestCase):
             for seq, row in enumerate(rows, 1):
                 np.testing.assert_array_equal(load_saved_frame(session, row), seq)
 
-    def test_individual_npy_and_png_preserve_uint16(self):
-        for fmt in ("npy", "png"):
+    def test_individual_npy_and_tiff_preserve_uint16_with_legacy_png_config(self):
+        for fmt in ("npy", "png", "tiff"):
             with self.subTest(format=fmt), TemporaryDirectory(dir=ROOT/"validation") as tmp:
                 self.assertTrue(Path(tmp).resolve().is_relative_to(ROOT.resolve()))
                 cfg = AppConfig(recording=RecordingConfig(start_recording=True, format=fmt))

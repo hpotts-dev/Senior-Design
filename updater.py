@@ -157,7 +157,7 @@ def main(args):
     # Camera configuration and its relative capture/background paths belong to the original installation.
     env = dict(os.environ, BEAMDIAG_CONFIG=str(default_config_path(root)))
     entry, *options = args[1:]
-    if entry == "diagnostic_app.py":
+    if entry in ("diagnostic_app.py", "postprocess_app.py"):
         entry = str(selected / entry)
     return subprocess.call([str(runtime(selected)), "-X", "utf8", entry, *options], env=env)
 
