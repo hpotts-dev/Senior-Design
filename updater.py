@@ -76,7 +76,21 @@ def download_zip(url, path, size, checksum):
         raise ValueError("Release ZIP failed SHA-256 or size verification")
 
 
+def filesystem_path(path):
+    """Use extended Windows paths for deeply nested bundled Qt resources."""
+    path = Path(path)
+    if os.name != "nt":
+        return path
+    absolute = os.path.abspath(path)
+    if absolute.startswith("\\\\?\\"):
+        return Path(absolute)
+    if absolute.startswith("\\\\"):
+        return Path("\\\\?\\UNC\\" + absolute[2:])
+    return Path("\\\\?\\" + absolute)
+
+
 def extract_release(path, folder):
+    folder = filesystem_path(folder)
     with ZipFile(path) as archive:
         if sum(member.file_size for member in archive.infolist()) > MAX_EXPANDED_BYTES:
             raise ValueError("Release ZIP expands beyond the portable package size limit")
@@ -121,7 +135,7 @@ def install_update(root, current):
         raise ValueError("Release ZIP size is outside the supported range")
 
     print(f"Installing Beam Diagnostics {tag}…", file=sys.stderr, flush=True)
-    cache = root / ".updates"
+    cache = filesystem_path(root / ".updates")
     cache.mkdir(exist_ok=True)
     target = cache / version
     with TemporaryDirectory(prefix="staging-", dir=cache) as work:

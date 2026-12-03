@@ -154,3 +154,33 @@ class UpdaterTests(unittest.TestCase):
                 patch("updater.subprocess.call", return_value=0) as launch, patch("sys.stderr"):
             self.assertEqual(updater.main([str(self.root), "diagnostic_app.py"]), 0)
         launch.assert_called_once()
+
+
+class LongPathExtractionTests(unittest.TestCase):
+    def test_deep_qt_asset_extracts_and_staging_cleans_up(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            archive_path = root / 'release.zip'
+            name = ('BeamDiagnostics/.runtime/Lib/site-packages/PySide6/qml/QtQuick/Controls/'
+                    'FluentWinUI3/dark/images/checkbox-indicator-disabled-partiallyChecked@2x.png')
+            folder = root / ('nested-installation-' * 5) / 'Control Systems' / '.updates' / 'staging-test'
+            self.assertGreater(len(str(folder / name)), 260)
+            with ZipFile(archive_path, 'w') as archive:
+                archive.writestr(name, b'asset bytes')
+            staging = updater.filesystem_path(folder)
+            staging.mkdir(parents=True)
+            extracted = updater.extract_release(archive_path, folder)
+            target = extracted / name.removeprefix('BeamDiagnostics/')
+            self.assertEqual(target.read_bytes(), b'asset bytes')
+            import shutil
+            shutil.rmtree(staging)
+            self.assertFalse(staging.exists())
+
+    @unittest.skipUnless(os.name == 'nt', 'Windows path syntax')
+    def test_extended_prefix_is_idempotent_and_handles_unc(self):
+        normal = Path('C:/Beam Diagnostics/.updates')
+        extended = updater.filesystem_path(normal)
+        self.assertTrue(str(extended).startswith('\\\\?\\'))
+        self.assertEqual(updater.filesystem_path(extended), extended)
+        self.assertEqual(str(updater.filesystem_path(r'\\server\share\folder')),
+                         r'\\?\UNC\server\share\folder')
