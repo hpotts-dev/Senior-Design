@@ -12,7 +12,7 @@ def build_package(root, destination):
     root, destination = Path(root).resolve(), Path(destination).resolve()
     destination.parent.mkdir(parents=True, exist_ok=True)
     prefix = "Control_Sys_Diagnostic_Code/"
-    top_names = {"diagnostic_app.py", "pid_controller.py", "bootstrap.py", "pyproject.toml", ".gitignore"}
+    top_names = {"diagnostic_app.py", "postprocess_app.py", "pid_controller.py", "bootstrap.py", "pyproject.toml", ".gitignore"}
     selected = [p for p in root.iterdir() if p.is_file() and p.name != "README.md" and
                 (p.name in top_names or p.suffix in (".cmd", ".ps1", ".md") or p.name.startswith("requirements"))]
     for folder in ("beamdiag", "tools", "tests"):

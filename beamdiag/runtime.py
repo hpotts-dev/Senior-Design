@@ -129,7 +129,7 @@ class CameraWorker:
                 self._dark_count = 0
                 self._background_request.clear()
                 self.background_status = "Camera settings changed; capture a new background"
-            if cfg != previous or category == "feedback":
+            if replace(cfg, saved_image_roi=previous.saved_image_roi) != previous or category == "feedback":
                 self.processor.update_settings(cfg, explicit_calibration=category == "feedback",
                                                update_reference="reference_px" in patch)
             actual = feedback_values(cfg) if category == "feedback" else live_values(cfg)
@@ -258,7 +258,7 @@ class CameraWorker:
                     else:
                         self.engine.approach.publish(measurement, self.engine.cfg.pid.max_sample_age_ms,
                                                      self.engine.publisher.send)
-                    item = DiagnosticFrame(frame, measurement, corrected, self._background_archive)
+                    item = DiagnosticFrame(frame, measurement, corrected, self._background_archive, self.cfg.saved_image_roi)
                     self.latest.publish(item)
                     self.engine.submit_frame(item, self.sample_fps)
                     retry_delay = 0.2

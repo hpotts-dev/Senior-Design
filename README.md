@@ -1,5 +1,7 @@
 # Three-camera beam diagnostics
 
+**Offline review:** run `run_postprocess.cmd` to open a capture in the post-processing analytics GUI. See [Post-processing and saved-image areas](POST_PROCESSING.md) for line plots, native-image contrast, uncompressed TIFF capture, and saved-image cropping.
+
 The Beam Alignment dashboard shows Near Field (NF) and Far Field (FF) position, displacement and spectra. A separate Dark Field (DF) view monitors incoming light. The nominal PID reports a normalized X/Y correction from the measured angle between the NF and FF planes.
 
 ## Download for Windows x64

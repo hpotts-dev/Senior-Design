@@ -40,6 +40,27 @@ class CameraSettingsDialog(QtWidgets.QDialog):
             description.setWordWrap(True)
             camera_form.addRow(description)
         layout.addWidget(tabs)
+        crop_page = QtWidgets.QWidget(tabs)
+        crop_form = QtWidgets.QFormLayout(crop_page)
+        tabs.addTab(crop_page, "Saved-image area")
+        crop_note = QtWidgets.QLabel("Crop only saved images. Live acquisition, centroid analysis and PID stay unchanged. "
+            "Coordinates are pixels in the delivered camera frame. TIFF sidecars preserve the crop origin.")
+        crop_note.setWordWrap(True)
+        crop_form.addRow(crop_note)
+        self.crop_enabled = QtWidgets.QCheckBox("Save only this area")
+        crop_form.addRow(self.crop_enabled)
+        self.crop_fields = []
+        for label, maximum in (("X origin (px)", self.worker.cfg.width-1),
+                               ("Y origin (px)", self.worker.cfg.height-1),
+                               ("Width (px)", self.worker.cfg.width),
+                               ("Height (px)", self.worker.cfg.height)):
+            field = QtWidgets.QSpinBox()
+            field.setRange(0 if len(self.crop_fields) < 2 else 1, maximum)
+            self.crop_fields.append(field)
+            crop_form.addRow(label, field)
+        crop_apply = QtWidgets.QPushButton("Apply saved-image area")
+        crop_apply.clicked.connect(self.apply_saved_area)
+        crop_form.addRow(crop_apply)
         rows = (
             (camera_form, "exposure_us", "Exposure (µs)", 0.001, 1e7, 3, "Integration time. Lower exposure reduces brightness and clipping."),
             (camera_form, "gain", "Gain (dB)", 0, 100, 3, "Sensor gain. The actual camera's dB or raw units are shown after connection."),
@@ -134,6 +155,9 @@ class CameraSettingsDialog(QtWidgets.QDialog):
             # With keyboard tracking off, valueChanged waits for Enter/focus loss.
             # Protect incomplete typed drafts (including an empty field) immediately.
             field.lineEdit().textEdited.connect(self.mark_dirty)
+        self.crop_enabled.toggled.connect(self.mark_dirty)
+        for field in self.crop_fields:
+            field.valueChanged.connect(self.mark_dirty)
         self.timer = QtCore.QTimer(self)
         self.timer.timeout.connect(self.refresh)
         self.timer.setInterval(200)
@@ -150,7 +174,21 @@ class CameraSettingsDialog(QtWidgets.QDialog):
         except (ValueError, OSError) as exc:
             self.status.setText(str(exc))
 
+    def apply_saved_area(self):
+        for field in self.crop_fields:
+            field.interpretText()
+        roi = tuple(field.value() for field in self.crop_fields) if self.crop_enabled.isChecked() else ()
+        try:
+            self.pending_id = self.engine.queue_camera_settings(self.role, {"saved_image_roi": roi})
+            self.status.setText("Saved-image area queued. Analysis and acquisition are unchanged.")
+        except ValueError as exc:
+            self.status.setText(str(exc))
+
     def load_values(self, values):
+        roi = values.get("saved_image_roi", ())
+        self.crop_enabled.setChecked(bool(roi))
+        for field, value in zip(self.crop_fields, roi or (0, 0, self.worker.cfg.width, self.worker.cfg.height)):
+            field.setValue(value)
         for key, field in self.fields.items():
             field.blockSignals(True)
             field.setValue(values[key]*100 if key == "max_saturated_fraction" else values[key])

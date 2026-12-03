@@ -103,6 +103,8 @@ class WindowsPortabilityTests(unittest.TestCase):
             self.assertNotIn("40680007", template)
             self.assertIn('serial = ""', template)
             self.assertIn("Control_Sys_Diagnostic_Code/bootstrap.py", names)
+            self.assertIn("Control_Sys_Diagnostic_Code/postprocess_app.py", names)
+            self.assertIn("Control_Sys_Diagnostic_Code/run_postprocess.cmd", names)
             self.assertIn("Control_Sys_Diagnostic_Code/WINDOWS_SETUP.md", names)
 
     def test_launch_environment_does_not_inherit_another_python_or_qt_tree(self):

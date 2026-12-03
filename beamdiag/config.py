@@ -32,6 +32,7 @@ class CameraConfig:
     max_buffers: int = 4
     # Software analysis ROI: [x, y, width, height] in the delivered frame; empty = full frame.
     analysis_roi: tuple[int, ...] = ()
+    saved_image_roi: tuple[int, ...] = ()  # Only crops files; acquisition and analysis remain unchanged.
     background: float = 8.0
     threshold: float = 10.0  # intensity above background; low pixels are discarded
     min_flux: float = 500.0
@@ -60,7 +61,7 @@ class RecordingConfig:
     start_recording: bool = False
     generate_readable: bool = True
     readable_image_interval_s: float = 60.0  # Legacy/offline export cadence.
-    snapshot_interval_s: float = 5.0  # Always-on timed native + PNG snapshots, independent of Record.
+    snapshot_interval_s: float = 5.0  # Timed native TIFF snapshots, independent of Record.
 
 
 @dataclass(frozen=True, slots=True)
@@ -150,6 +151,14 @@ def validate(cfg: AppConfig) -> AppConfig:
                 raise ValueError("Plane displacement calibration must be invertible")
         if c.reference_px and len(c.reference_px) != 2:
             raise ValueError("reference_px must be empty or [x, y]")
+        if not isinstance(c.saved_image_roi, (tuple, list)):
+            raise ValueError("saved_image_roi must be empty or [x, y, width, height]")
+        if c.saved_image_roi:
+            if len(c.saved_image_roi) != 4 or any(type(v) is not int for v in c.saved_image_roi):
+                raise ValueError("saved_image_roi requires four whole numbers")
+            x, y, w, h = c.saved_image_roi
+            if min(x, y) < 0 or min(w, h) <= 0 or x+w > c.width or y+h > c.height:
+                raise ValueError(f"{c.role}: saved-image ROI outside delivered image")
         if c.analysis_roi:
             if len(c.analysis_roi) != 4:
                 raise ValueError("analysis_roi must be empty or [x, y, width, height]")
@@ -176,7 +185,7 @@ def validate(cfg: AppConfig) -> AppConfig:
         raise ValueError("generate_readable must be true/false; readable image interval must be nonnegative")
     if r.snapshot_interval_s <= 0:
         raise ValueError("snapshot_interval_s must be positive; timed snapshots are always enabled")
-    if r.format not in ("npy_stream", "npy", "png") or min(r.frame_queue_size, r.telemetry_queue_size, r.every_n_frames, r.stream_rollover_MB) < 1:
+    if r.format not in ("npy_stream", "npy", "png", "tiff") or min(r.frame_queue_size, r.telemetry_queue_size, r.every_n_frames, r.stream_rollover_MB) < 1:
         raise ValueError("Invalid recording format or queue size")
     if p.host != "127.0.0.1" or not 1024 <= p.port <= 65535 or p.source_role not in ROLES:
         raise ValueError("PID must use a valid local UDP port and camera role")
@@ -214,7 +223,7 @@ def config_from_dict(raw: dict) -> AppConfig:
     cameras = []
     for entry in raw.get("cameras", [asdict(CameraConfig(r)) for r in ROLES]):
         entry = dict(entry)
-        for k in ("analysis_roi", "reference_px"):
+        for k in ("analysis_roi", "reference_px", "saved_image_roi"):
             if k in entry:
                 entry[k] = tuple(entry[k])
         if "urad_per_pixel" in entry:

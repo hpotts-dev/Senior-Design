@@ -108,13 +108,15 @@ Current applied values:
 
 def initialize_readable(raw, cfg):
     output = raw.parent/"human_readable"
-    text = """Capture is running. CSV tables, raw frames and timed PNGs are written live.
+    text = """Capture is running. CSV tables, raw frames and timed TIFFs are written live.
 centroids.csv: FF/NF pixel coordinates and measured-minus-desired pixel errors.
 Each side has its own host capture time. Cameras are asynchronous, not hardware synchronized.
 Rows pair arrivals within 0.5 seconds; missing/invalid measurements have blank cells.
 Dark Field is displayed and saved but has no centroid calculation. Only FF drives PID.
 Timed snapshots start at the first frame and continue independently of the Record button.
-Native raw frames are unmodified. PNGs use saved per-pixel background subtraction when active.
+Saved TIFFs retain native pixel values with no compression. A saved-image area crops files only.
+Use the post-processing viewer's contrast controls for dim 12-bit images stored in 16-bit containers.
+The legacy images_index.csv column named 'PNG path' also identifies new TIFF files.
 12-bit values (0..4095) are stored losslessly in 16-bit containers, with separate display previews.
 Files are flushed after each row/frame. A crash can lose pending queues or an unfinished write;
 OS-cache flushing does not guarantee survival of a power failure.
@@ -124,7 +126,7 @@ OS-cache flushing does not guarantee survival of a power failure.
         ("centroids.csv", "Far/Near Field centroids and pixel errors"), ("pid_feedback.csv", "Nominal PID commands"),
         ("PID_equation.txt", "PID equation"), ("pid_settings.csv", "PID settings"),
         ("settings_history.csv", "Camera/settings history"), ("errors_and_warnings.csv", "Errors and notices"),
-        ("images_index.csv", "Saved PNG image index"), ("images/", "PNG images"), ("../raw_data/", "Native raw data")))
+        ("images_index.csv", "Saved image index"), ("images/", "Uncompressed TIFF images"), ("../raw_data/", "Native raw data")))
     (output/"START_HERE.html").write_text('<!doctype html><meta charset="utf-8"><title>Live beam capture</title>'
         '<style>body{font:17px system-ui;max-width:950px;margin:40px auto;padding:20px}li{margin:12px}pre{white-space:pre-wrap}</style>'
         '<h1>Live beam capture</h1><p>Files update during acquisition. Reopen a CSV to see new rows.</p><ul>'+links+

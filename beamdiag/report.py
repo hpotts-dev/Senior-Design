@@ -28,6 +28,19 @@ REASONS = {"ok": "Valid angular feedback", "uncalibrated": "Centroid detected; a
            "low_flux": "Insufficient beam signal", "saturation": "Clipped pixels exceed the configured limit"}
 
 
+def background_for_saved_frame(background, image, row):
+    """Match a full delivered-frame dark reference to a recording-only crop."""
+    if row.get("saved_roi_x") in (None, "") and row.get("saved_roi_y") in (None, ""):
+        if background.shape != image.shape:
+            raise ValueError("Cropped frame is missing its saved-image origin")
+        return background
+    x, y = int(row.get("saved_roi_x") or 0), int(row.get("saved_roi_y") or 0)
+    height, width = image.shape
+    if x < 0 or y < 0 or x+width > background.shape[1] or y+height > background.shape[0]:
+        raise ValueError("Saved-image crop does not fit its archived background")
+    return background[y:y+height, x:x+width]
+
+
 def rows(path):
     if path.exists():
         with path.open(newline="", encoding="utf-8-sig") as stream:
@@ -333,7 +346,7 @@ Initial configuration:
                     if not reference.is_relative_to(self.raw.resolve()):
                         raise ValueError("Background reference escapes raw capture folder")
                     with np.load(reference, allow_pickle=False) as saved:
-                        image = cv2.subtract(image, saved["image"])
+                        image = cv2.subtract(image, background_for_saved_frame(saved["image"], image, row))
                 if not write_png(target, image):
                     raise OSError(f"Cannot write {target}")
                 preview, scale = target, "Native 8-bit values"

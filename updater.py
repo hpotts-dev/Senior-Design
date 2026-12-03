@@ -131,8 +131,10 @@ def install_update(root, current):
         staged = extract_release(path, folder)
         if release_version(staged) != version:
             raise ValueError("Release version does not match the GitHub tag")
-        subprocess.run([str(runtime(staged)), "-B", "-c",
-                        "import cv2, numpy, PySide6.QtWidgets, pypylon.pylon, updater"],
+        probe = "import cv2, numpy, PySide6.QtWidgets, pypylon.pylon, updater"
+        if version_key(version) >= (1, 1, 2):
+            probe += ", postprocess_app, beamdiag.postprocess_gui"
+        subprocess.run([str(runtime(staged)), "-B", "-c", probe],
                        cwd=staged, check=True, timeout=30, capture_output=True)
         try:
             staged.rename(target)
@@ -141,6 +143,23 @@ def install_update(root, current):
             if not target.is_dir() or release_version(target) != version:
                 raise
     print(f"Beam Diagnostics {tag} is ready.", file=sys.stderr, flush=True)
+
+
+def ensure_postprocess_launcher(root, selected):
+    """Expose a newly added launcher at the original portable installation root."""
+    if not (selected / "postprocess_app.py").is_file():
+        return
+    target = root / "run_postprocess.cmd"
+    launcher = ('@echo off\r\nsetlocal\r\n'
+                '"%~dp0.runtime\\python.exe" -X utf8 "%~dp0portable_launch.py" postprocess_app.py %*\r\n')
+    try:
+        with target.open("x", encoding="ascii", newline="") as stream:
+            stream.write(launcher)
+    except FileExistsError:
+        pass  # User-edited launchers are never replaced.
+    except OSError as exc:
+        print(f"Could not add the post-processing shortcut to {root}: {exc}. "
+              "The installed application will still start.", file=sys.stderr)
 
 
 def main(args):
@@ -154,10 +173,11 @@ def main(args):
                 BadZipFile, subprocess.SubprocessError) as exc:
             print(f"Update unavailable. Continuing with the installed version. {exc}", file=sys.stderr)
 
+    ensure_postprocess_launcher(root, selected)
     # Camera configuration and its relative capture/background paths belong to the original installation.
     env = dict(os.environ, BEAMDIAG_CONFIG=str(default_config_path(root)))
     entry, *options = args[1:]
-    if entry == "diagnostic_app.py":
+    if entry in ("diagnostic_app.py", "postprocess_app.py"):
         entry = str(selected / entry)
     return subprocess.call([str(runtime(selected)), "-X", "utf8", entry, *options], env=env)
 
