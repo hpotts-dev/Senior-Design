@@ -1,9 +1,10 @@
 from dataclasses import replace
 from math import atan2
 from unittest import TestCase
+from unittest.mock import patch
 import numpy as np
 
-from beamdiag.alignment import ApproachAngle, DarkFieldMonitor, DisplacementSeries
+from beamdiag.alignment import AlignedReference, ApproachAngle, DarkFieldMonitor, DisplacementSeries
 from beamdiag.config import AppConfig, CameraConfig
 from beamdiag.model import Measurement
 
@@ -15,6 +16,31 @@ def sample(role, sequence, t, x, y):
 
 
 class AlignmentTests(TestCase):
+    def test_aligned_reference_uses_only_valid_samples_inside_three_minutes(self):
+        near, far = "near_field", "far_field"
+        reference = AlignedReference((near, far))
+        with patch("beamdiag.alignment.perf_counter_ns") as clock:
+            clock.return_value = 10_000_000_000
+            reference.start()
+            self.assertEqual(reference.poll(), (180, None))
+            reference.add(sample(near, 1, 9.99, 100, 100))
+            reference.add(sample(near, 2, 10, 1, 5))
+            reference.add(sample(far, 1, 12, 8, 4))
+            reference.add(replace(sample(near, 3, 80, 150, 150), centroid_valid=False))
+            reference.add(sample(far, 2, 120, float("nan"), 200))
+            reference.add(sample(near, 4, 189.99, 5, 9))
+            reference.add(sample(far, 3, 190, 250, 250))
+            clock.return_value = 189_999_999_999
+            self.assertEqual(reference.poll(), (1, None))
+            clock.return_value += 1
+            self.assertEqual(reference.poll(), (0, {near: (3, 7), far: (8, 4)}))
+            self.assertEqual(reference.poll(), (0, None))
+
+            reference.start()
+            reference.add(sample(far, 4, 200, 20, 50))
+            clock.return_value += reference.duration_ns
+            self.assertEqual(reference.poll(), (0, {far: (20, 50)}))
+
     def test_geometry_applies_signed_transforms_and_rejects_stale_pair(self):
         cfg = AppConfig()
         cameras = tuple(replace(c, plane_mm_per_pixel=((0, -.01), (.02, 0))) for c in cfg.cameras)

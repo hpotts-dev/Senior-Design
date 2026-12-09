@@ -20,7 +20,7 @@ from .model import DiagnosticFrame, Measurement
 from .timing import percentiles
 from .camera_settings import SettingsEvent
 from .capture_layout import RAW_FOLDER, READABLE_FOLDER
-from .image_io import write_capture_image, validate_saved_roi
+from .image_io import CAPTURE_PIXEL_FORMAT, capture_12bit, write_capture_image, validate_saved_roi
 from .frame_io import write_npy_record
 from .live_output import CaptureClock, CentroidTable, IMAGE_HEADER, ERROR_HEADER, initialize_readable
 
@@ -63,6 +63,7 @@ def create_session(cfg: AppConfig, root: Path, simulated: bool, *, compact=False
         "local_timezone": local.tzname(), "started_host_ns": started_ns, "host_clock": "perf_counter_ns",
         "layout": {"raw_data": RAW_FOLDER, "human_readable": READABLE_FOLDER,
                    "frame_index_paths_relative_to": RAW_FOLDER},
+        "saved_image_pixel_format": CAPTURE_PIXEL_FORMAT,
         "configuration": cfg.to_dict(), "angular_calibration": "DEMO ONLY" if simulated else "per-camera confirmation",
         "latency_scope": "host retrieval onward; does not measure exposure, network, or actuator settling"}, indent=2), encoding="utf-8")
     initialize_readable(session, cfg)
@@ -230,6 +231,7 @@ class AsyncRecorder:
                                             sensor_offset_x=frame.sensor_offset_x+x,
                                             sensor_offset_y=frame.sensor_offset_y+y)
                         started = perf_counter_ns()
+                        pixel_format = self.camera_configs[frame.role].pixel_format
                         offset, record_bytes = 0, 0
                         if self.cfg.format == "npy_stream" and kind == "record":
                             stream = streams.get(frame.role)
@@ -245,8 +247,9 @@ class AsyncRecorder:
                                 streams[frame.role] = stream
                             relative, handle = stream
                             offset = handle.tell()
+                            pixels = capture_12bit(frame.image, pixel_format)
                             try:
-                                write_npy_record(handle, frame.image)
+                                write_npy_record(handle, pixels)
                             except Exception:
                                 # A partial record is not indexed and must not be appended to again.
                                 handle.close()
@@ -261,11 +264,11 @@ class AsyncRecorder:
                             relative = Path("frames")/frame.role/f"{frame.sequence:010d}_{frame.received_ns}_{kind}_{queued}.{fmt}"
                             target = self.session/relative
                             if fmt == "npy":
+                                pixels = capture_12bit(frame.image, pixel_format)
                                 with target.open("wb", buffering=0) as handle:
-                                    write_npy_record(handle, frame.image)
+                                    write_npy_record(handle, pixels)
                             else:
-                                write_capture_image(target, item.frame.image,
-                                    self.camera_configs[frame.role].pixel_format, item.saved_image_roi,
+                                write_capture_image(target, item.frame.image, pixel_format, item.saved_image_roi,
                                     {"role": frame.role, "sequence": frame.sequence,
                                      "time_s": self.clock.time(frame.received_ns)[1],
                                      "sensor_origin": [item.frame.sensor_offset_x, item.frame.sensor_offset_y]})
@@ -274,7 +277,7 @@ class AsyncRecorder:
                         elapsed = (completed-started)/1e6
                         writer.writerow([frame.role, frame.sequence, frame.received_ns, frame.camera_timestamp,
                                          kind, relative.as_posix(), frame.image.shape[1], frame.image.shape[0],
-                                         str(frame.image.dtype), frame.sensor_offset_x, frame.sensor_offset_y,
+                                         "uint16", frame.sensor_offset_x, frame.sensor_offset_y,
                                          frame.skipped, (started-queued)/1e6, elapsed, offset, record_bytes,
                                          (completed-frame.received_ns)/1e6, item.background_file, source_width, source_height,
                                          roi[0] if roi else 0, roi[1] if roi else 0])
@@ -305,14 +308,14 @@ class AsyncRecorder:
         folder = self.readable/"images"/frame.role
         folder.mkdir(parents=True, exist_ok=True)
         target = folder/f"frame_{frame.sequence:010d}_{kind}_{queued}.tiff"
-        write_capture_image(target, image, self.camera_configs[frame.role].pixel_format,
+        info = write_capture_image(target, image, self.camera_configs[frame.role].pixel_format,
             item.saved_image_roi, {"role": frame.role, "sequence": frame.sequence,
                 "received_ns": frame.received_ns, "time_s": self.clock.time(frame.received_ns)[1],
                 "sensor_origin": [frame.sensor_offset_x, frame.sensor_offset_y]})
         relative = target.relative_to(self.readable).as_posix()
         local, elapsed = self.clock.time(frame.received_ns)
         writer.writerow([local, elapsed, frame.role.replace("_", " ").title(), frame.sequence, kind,
-            relative, relative, str(image.dtype), "Native sensor DN", "../raw_data/"+raw_relative.as_posix(),
+            relative, relative, info["native_dtype"], info["intensity"], "../raw_data/"+raw_relative.as_posix(),
             offset, item.background_file])
 
     @contextmanager

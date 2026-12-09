@@ -10,7 +10,7 @@ The viewer reads current compact sessions, earlier `raw_data` / `human_readable`
 
 Mono12 images contain values from 0 to 4095 inside a uint16 container. The live and post-processing displays map 0 DN to black and the pixel format's full-scale value to white. A generic viewer may map the same Mono12 values against 65535 and make the image look faint.
 
-New image captures use uncompressed TIFF with native unsigned pixel values. Each TIFF has a `.tiff.json` sidecar with its original dimensions, crop, sensor origin, timing, and pixel format. Keep the sidecar with the TIFF. Previously saved PNG, TIFF and NPY stream captures remain readable.
+New captures use a fixed 0–4095 DN scale. Native Mono12 values pass through unchanged, and Mono8 or Mono16 values are mapped by their full-scale sensor range. Each uncompressed TIFF has a `.tiff.json` sidecar with its original dimensions, crop, sensor origin, timing, and source and saved pixel formats. Keep the sidecar with the TIFF. Previously saved PNG, TIFF and NPY stream captures remain readable.
 
 ## Save only an area of interest
 

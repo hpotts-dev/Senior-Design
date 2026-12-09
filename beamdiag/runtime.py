@@ -15,7 +15,7 @@ import secrets
 import shutil
 import numpy as np
 
-from .alignment import ApproachAngle, DarkFieldMonitor, DisplacementSeries
+from .alignment import AlignedReference, ApproachAngle, DarkFieldMonitor, DisplacementSeries
 from .auto_capture import AutoCaptureTrigger
 from .compact import CompactRecorder
 from .cameras import BaslerCamera, SimulatedCamera
@@ -323,6 +323,7 @@ class DiagnosticEngine:
         self.token = secrets.randbits(63)
         self.publisher = ErrorPublisher(cfg.pid.host, cfg.pid.port, self.token, cfg.pid)
         self.series = {role: DisplacementSeries() for role in ("near_field", "far_field")}
+        self._aligned_reference = AlignedReference(self.series)
         self._capture_log = CaptureLogHandler(self.submit_capture_event)
         self._background_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="background-save")
         self._config_save_lock = Lock()
@@ -434,6 +435,7 @@ class DiagnosticEngine:
     def submit_frame(self, item: DiagnosticFrame, fps: float):
         m = item.measurement
         if m is not None:
+            self._aligned_reference.add(m)
             if m.role == "near_field":
                 # A clipped beam can still be present even when its centroid is rejected.
                 present = math.isfinite(m.flux) and m.flux > self.workers[m.role].cfg.min_flux
@@ -638,6 +640,21 @@ class DiagnosticEngine:
             return sum(self.recorder.capture(item) for worker in self.workers.values()
                        if (item := worker.latest.read()) is not None
                        and item.frame.received_ns >= self._capture_started_ns)
+
+    def start_aligned_reference(self):
+        self._aligned_reference.start()
+
+    def poll_aligned_reference(self):
+        remaining, averages = self._aligned_reference.poll()
+        if averages is None:
+            return remaining, ()
+
+        def apply():
+            return tuple(self.set_reference(role, *averages[role]) if role in averages else
+                         ReferenceChange(role, False, "No valid centroids during the three-minute window")
+                         for role in self.series)
+
+        return 0, self.approach.apply_aligned_references(apply)
 
     def set_reference(self, role: str, x: float, y: float) -> ReferenceChange:
         """Set a manual target even when beam detection is invalid; never changes calibration."""

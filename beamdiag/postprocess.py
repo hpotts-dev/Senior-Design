@@ -136,8 +136,9 @@ class Capture:
                     self.warnings.append('Ignored image index path outside capture.')
                     continue
                 meta=dict(r)
-                if not meta.get('pixel_format') and r['role'] in formats:
-                    meta['pixel_format'] = formats[r['role']]
+                pixel_format = self.metadata.get('saved_image_pixel_format') or formats.get(r['role'])
+                if pixel_format and not meta.get('pixel_format'):
+                    meta['pixel_format'] = pixel_format
                 side=target.with_suffix(target.suffix+'.json')
                 if side.exists():
                     try:meta.update(read_metadata(side))
@@ -176,4 +177,5 @@ def export_crop(saved, destination, roi):
     old=meta.get('sensor_origin',[number(meta.get('sensor_offset_x',0)),number(meta.get('sensor_offset_y',0))])
     meta.update(source_file=str(saved.path),parent_saved_roi=meta.get('saved_roi'),
                 sensor_origin=[int(old[0]),int(old[1])],sensor_offset_x=int(old[0]),sensor_offset_y=int(old[1]),role=saved.role,time_s=saved.time)
-    return write_capture_image(destination,image,meta.get('pixel_format','Mono8' if image.dtype==np.uint8 else 'Mono16'),roi,meta)
+    return write_capture_image(destination,image,meta.get('pixel_format','Mono8' if image.dtype==np.uint8 else 'Mono16'),roi,meta,
+                               fixed_12bit=False)

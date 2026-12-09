@@ -1,8 +1,9 @@
 """Two-plane pointing, dark-field monitoring and displacement spectra."""
 from collections import deque
 from dataclasses import replace
-from math import atan2
+from math import atan2, isfinite
 from threading import Lock
+from time import perf_counter_ns
 import numpy as np
 
 
@@ -23,6 +24,51 @@ def position(matrix, x, y):
     return a*x+b*y, c*x+d*y
 
 
+class AlignedReference:
+    """Average valid acquisition samples independently over one shared time window."""
+    duration_ns = 180_000_000_000
+
+    def __init__(self, roles):
+        self.roles = tuple(roles)
+        self._lock = Lock()
+        self._start_ns = None
+        self._totals = {}
+
+    def start(self):
+        with self._lock:
+            if self._start_ns is None:
+                self._totals = {role: (0.0, 0.0, 0) for role in self.roles}
+                self._start_ns = perf_counter_ns()
+
+    def add(self, measurement):
+        if self._start_ns is None or not measurement.centroid_valid:
+            return
+        x, y = measurement.centroid_x, measurement.centroid_y
+        if not (isfinite(x) and isfinite(y)):
+            return
+        with self._lock:
+            if self._start_ns is None:
+                return
+            elapsed = measurement.received_ns - self._start_ns
+            if not 0 <= elapsed < self.duration_ns:
+                return
+            sum_x, sum_y, count = self._totals[measurement.role]
+            self._totals[measurement.role] = (sum_x + x, sum_y + y, count + 1)
+
+    def poll(self):
+        """Return the seconds remaining or take the completed averages once."""
+        with self._lock:
+            if self._start_ns is None:
+                return 0, None
+            remaining = self._start_ns + self.duration_ns - perf_counter_ns()
+            if remaining > 0:
+                return (remaining + 999_999_999) // 1_000_000_000, None
+            averages = {role: (x/count, y/count) for role, (x, y, count) in self._totals.items()
+                        if count}
+            self._start_ns = None
+            return 0, averages
+
+
 class ApproachAngle:
     """Match each frame once using comparable host retrieval times."""
     def __init__(self, cfg, simulated):
@@ -32,11 +78,23 @@ class ApproachAngle:
         self.lock = Lock()
         self.revisions = None
         self.revision = 0
+        self._earliest_reference_frame_ns = 0
         self.reason = ("Waiting for Near and Far Field" if self.distance and self.matrices["near_field"]
                        and self.matrices["far_field"] else "Two-plane calibration is not confirmed")
 
+    def apply_aligned_references(self, apply):
+        """Keep pending samples from spanning the coordinated reference update."""
+        with self.lock:
+            changes = apply()
+            if any(change.applied for change in changes):
+                self.pending.clear()
+                self._earliest_reference_frame_ns = perf_counter_ns()
+            return changes
+
     def publish(self, measurement, max_age_ms, send):
         with self.lock:
+            if measurement.received_ns < self._earliest_reference_frame_ns:
+                return
             self.pending[measurement.role] = measurement
             if len(self.pending) != 2:
                 return

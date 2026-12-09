@@ -9,6 +9,7 @@ from tempfile import TemporaryDirectory
 from time import perf_counter_ns
 import math
 import unittest
+from unittest.mock import patch
 import numpy as np
 
 try:
@@ -119,6 +120,32 @@ class ReferenceControlTests(unittest.TestCase):
         self.assertFalse(self.window.panels["dark_field"].use_centroid.isEnabled())
         self.assertIn("No beam detected", self.window.panels["near_field"].reference_notice.text())
         self.assertIn("Set 1 of 2", self.window.statusBar().currentMessage())
+
+    def test_set_aligned_reference_button_applies_averaged_target_after_three_minutes(self):
+        button = self.window.aligned_reference
+        far = self.engine.workers["far_field"]
+        base = perf_counter_ns()
+        self.assertEqual(button.text(), "Set Aligned Reference")
+        with patch("beamdiag.alignment.perf_counter_ns", return_value=base) as clock:
+            QtTest.QTest.mouseClick(button, QtCore.Qt.MouseButton.LeftButton)
+            self.assertEqual(button.text(), "Averaging Reference (3:00)")
+            self.assertFalse(button.isEnabled())
+            item = far.latest.read()
+            for offset, x, y in ((1, 12.0, 20.0), (2, 16.0, 30.0)):
+                m = replace(item.measurement, sequence=offset+1, received_ns=base+offset, centroid_x=x, centroid_y=y)
+                self.engine.submit_frame(replace(item, measurement=m), far.sample_fps)
+            self.assertEqual(far.processor.reference_state(64, 64), (31.5, 31.5, 0))
+            clock.return_value += 180_000_000_000
+            self.window.refresh()
+        self.assertEqual(button.text(), "Set Aligned Reference")
+        self.assertTrue(button.isEnabled())
+        self.assertEqual(far.processor.reference_state(64, 64), (14, 25, 1))
+        self.assertEqual(self.engine.workers["near_field"].processor.reference_state(64, 64), (31.5, 31.5, 0))
+        self.assertIn("No valid centroids", self.window.panels["near_field"].reference_notice.text())
+        self.publish("far_field", spot())
+        m = far.latest.read().measurement
+        self.assertAlmostEqual(m.error_x_px, m.centroid_x-14)
+        self.assertAlmostEqual(m.error_y_px, m.centroid_y-25)
 
     def test_click_selects_only_that_camera_and_does_not_enable_calibration(self):
         label = self.window.panels["near_field"].image

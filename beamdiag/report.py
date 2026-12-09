@@ -20,7 +20,7 @@ from .capture_layout import capture_paths
 from .config import ROLES
 from .frame_io import load_saved_frame
 from .transport import STATES
-from .image_io import write_png
+from .image_io import CAPTURE_INTENSITY, CAPTURE_PIXEL_FORMAT, write_png
 
 CAMERA_NAMES = {role: role.replace("_", " ").title() for role in ROLES}
 REASONS = {"ok": "Valid angular feedback", "uncalibrated": "Centroid detected; angular calibration unconfirmed",
@@ -68,6 +68,7 @@ class CaptureReport:
         self.capture, self.raw, self.output = capture_paths(capture)
         self.output.mkdir(exist_ok=True)
         self.metadata = read_json(self.raw/"session.json")
+        self.fixed_image_scale = self.metadata.get("saved_image_pixel_format") == CAPTURE_PIXEL_FORMAT
         self.live = self.metadata.get("live_outputs", False)
         self.explicit_image_interval = image_interval
         self.summary = read_json(self.raw/"summary.json")
@@ -332,7 +333,8 @@ Initial configuration:
                 relative = target.relative_to(self.output).as_posix()
                 raw_relative = Path(os.path.relpath(self.raw/row["path"], self.output)).as_posix()
                 writer.writerow([local, elapsed, CAMERA_NAMES.get(role, role), row["sequence"], row["kind"], relative,
-                                 relative, str(image.dtype), "Native sensor DN", raw_relative, row.get("byte_offset", 0)])
+                                 relative, str(image.dtype), CAPTURE_INTENSITY if self.fixed_image_scale else "Native sensor DN",
+                                 raw_relative, row.get("byte_offset", 0)])
                 self.image_count += 1
                 self.gallery[role] = relative
                 if self.image_count % 100 == 0:
@@ -374,7 +376,7 @@ Initial configuration:
             "pid_settings.csv / settings_history.csv: applied settings and rejected updates.\n"
             "errors_and_warnings.csv: application failures, settings failures and grouped detection notices.\n"
             "images_index.csv: PNG files and links back to the exact raw source frame.\n"
-            "../raw_data/: complete native frames, full precision measurement/control logs and configuration.\n\n"
+            "../raw_data/: saved frames, full precision measurement/control logs and configuration.\n\n"
             "IMPORTANT INTERPRETATION\n"
             "Only Far Field supplies PID feedback. Near Field has diagnostic centroids; Dark Field is display/capture only.\n"
             "FF/NF cameras are asynchronous. CSV rows retain each camera's actual capture time; missing/invalid values are blank.\n"
@@ -382,8 +384,9 @@ Initial configuration:
             "Blank angle cells mean angular feedback was unavailable; they are not zero error.\n"
             "Unconfirmed calibration is a notice, not a camera connection failure.\n"
             "Polling timeouts between slow frames are normal; acquisition errors are reported separately.\n"
-            "Raw files and exported PNGs preserve native sensor values and bit depth.\n"
-            "No centroid/reference markers are burned into native PNGs or raw frames.\n"
+            + ("Raw images and exported PNGs use a fixed 0–4095 DN scale.\n" if self.fixed_image_scale else
+               "Raw images and exported PNGs preserve native sensor values and bit depth.\n")
+            + "No centroid/reference markers are burned into saved images.\n"
             "References and settings may change during capture; use feedback revision/settings history when comparing intervals.\n"
             "Raw data includes every saved frame. Preview sampling does not drop raw recordings.\n"
             "Telemetry is captured from application start even while raw-frame recording is off.\n"
@@ -425,7 +428,7 @@ table{{border-collapse:collapse;width:100%;background:white}}td,th{{text-align:l
 <div class="scroll"><table><tr><th>Camera</th><th>Measurements</th><th>Detected centroids</th><th>Valid angular samples</th><th>RMS X/Y (px)</th><th>Detection status</th></tr>{''.join(camera_rows)}</table></div>
 <h2>Nominal PID</h2><p>Far Field only. States: {escape(str(dict(self.control_states)))}. Commands are normalized; no piezo drive was produced.</p>
 <p>Use PID equation for the sign convention, anti-windup, filtering, gains and limits. Use Nominal PID outputs for actual emitted commands and source-frame measurements.</p>
-<h2>Images</h2><p>{escape(coverage.capitalize())}. The gallery uses native-depth images.</p>
+<h2>Images</h2><p>{escape(coverage.capitalize())}. The gallery uses {'a fixed 0–4095 DN scale' if self.fixed_image_scale else 'native-depth images'}.</p>
 <div class="gallery">{gallery or '<p>No raw frames were recorded.</p>'}</div>
 <h2>Errors and detection notices</h2><p>{self.issue_count} grouped entries. Detection notices are separate from acquisition failures; see the CSV for every entry.</p>
 <div class="scroll"><table><tr><th>Severity</th><th>Source</th><th>Message</th><th>Affected samples/events</th></tr>{issues}</table></div>

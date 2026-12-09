@@ -1,4 +1,4 @@
-"""Native TIFF, saved-image crop coordinates, and isolation from feedback."""
+"""Fixed-scale TIFF, saved-image crop coordinates, and isolation from feedback."""
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -11,6 +11,7 @@ import numpy as np
 from beamdiag.config import AppConfig, CameraConfig, ROLES, validate
 from beamdiag.camera_settings import with_live_settings
 from beamdiag.image_io import read_image, write_capture_image
+from beamdiag.postprocess import Capture
 from beamdiag.runtime import DiagnosticEngine
 from beamdiag.compact import CompactRecorder
 from beamdiag.recording import AsyncRecorder, create_session
@@ -33,7 +34,7 @@ def compression_tag(path):
 
 
 class SavedImageTests(unittest.TestCase):
-    def test_native_depth_and_uncompressed_crop_roundtrip(self):
+    def test_fixed_12_bit_and_uncompressed_crop_roundtrip(self):
         with TemporaryDirectory() as temp:
             for fmt, dtype, maximum in [('Mono8', np.uint8, 255), ('Mono12', np.uint16, 4095),
                                         ('Mono16', np.uint16, 65535)]:
@@ -42,14 +43,31 @@ class SavedImageTests(unittest.TestCase):
                 target = Path(temp)/(fmt+'.tiff')
                 info = write_capture_image(target, original, fmt, (2, 3, 5, 4),
                                            {'sensor_origin': [10, 20], 'time_s': 1.25})
-                np.testing.assert_array_equal(read_image(target), original[3:7, 2:7])
+                expected = np.rint(original[3:7, 2:7].astype(float)*4095/maximum).astype(np.uint16)
+                np.testing.assert_array_equal(read_image(target), expected)
                 np.testing.assert_array_equal(original, before)
-                self.assertEqual(read_image(target).dtype, dtype)
+                self.assertEqual(read_image(target).dtype, np.uint16)
+                self.assertEqual(info['pixel_format'], 'Mono12')
+                self.assertEqual(info['source_pixel_format'], fmt)
+                self.assertEqual(info['source_dtype'], np.dtype(dtype).name)
+                self.assertIn('4095', info['intensity'])
                 self.assertEqual(compression_tag(target), 1)
                 self.assertEqual(info['sensor_origin'], [12, 23])
                 self.assertEqual(info['source_shape'], [10, 12])
                 self.assertEqual(info['saved_roi'], [2, 3, 5, 4])
                 self.assertEqual(json.loads(target.with_suffix('.tiff.json').read_text()), info)
+
+    def test_uint8_and_uint16_endpoints_use_same_fixed_range(self):
+        with TemporaryDirectory() as temp:
+            target = Path(temp)/'levels.tiff'
+            for fmt, values, dtype in (
+                ('Mono8', [0, 128, 255], np.uint8),
+                ('Mono12', [0, 2048, 4095], np.uint16),
+                ('Mono16', [0, 32768, 65535], np.uint16),
+            ):
+                write_capture_image(target, np.array([values], dtype=dtype), fmt)
+                expected_middle = 2056 if fmt == 'Mono8' else 2048
+                np.testing.assert_array_equal(read_image(target), [[0, expected_middle, 4095]])
 
     def test_invalid_roi_rejected_in_config_and_live_controls(self):
         camera = CameraConfig('far_field', width=12, height=10)
@@ -65,15 +83,18 @@ class SavedImageTests(unittest.TestCase):
         with TemporaryDirectory() as temp:
             root = Path(temp)
             for compact in (True, False):
-                cfg = AppConfig(cameras=tuple(CameraConfig(r, width=12, height=10) for r in ROLES))
+                cfg = AppConfig(cameras=tuple(CameraConfig(r, width=12, height=10, pixel_format='Mono16')
+                                              for r in ROLES))
                 cfg = replace(cfg, recording=replace(cfg.recording, output_dir=str(root), compact_output=compact))
                 session = create_session(cfg, root, True, compact=compact)
                 origin = json.loads((session/'session.json').read_text())['started_host_ns']
                 recorder = (CompactRecorder if compact else AsyncRecorder)(cfg, session)
-                image = np.arange(120, dtype=np.uint16).reshape(10, 12)
+                image = np.arange(120, dtype=np.uint16).reshape(10, 12)*500
+                expected = np.rint(image.astype(float)*4095/65535).astype(np.uint16)
                 for seq, roi in enumerate(((1, 2, 3, 4), (2, 3, 5, 6)), 1):
                     frame = Frame('far_field', seq, origin+seq*1000000, 0, image, sensor_offset_x=10)
-                    recorder.capture(DiagnosticFrame(frame, None, saved_image_roi=roi))
+                    recorder.capture(DiagnosticFrame(frame, None, saved_image_roi=roi),
+                                     "record" if seq == 2 else "snapshot")
                 recorder.start()
                 result = recorder.close()
                 self.assertEqual(result['write_errors'], 0)
@@ -89,12 +110,14 @@ class SavedImageTests(unittest.TestCase):
                     self.assertTrue(all(int(r['source_width']) == 12 for r in rows))
                     with (recorder.readable/'images_index.csv').open(newline='', encoding='utf-8-sig') as f:
                         images = list(csv.DictReader(f))
-                    self.assertEqual(len(images), 2)
+                    self.assertEqual(len(images), 1)
                     for row, original in zip(images, arrays):
                         self.assertEqual(row['Display preview path'], row['PNG path'])
+                        self.assertIn('4095', row['Display scale'])
                         np.testing.assert_array_equal(read_image(recorder.readable/row['PNG path']), original)
-                np.testing.assert_array_equal(arrays[0], image[2:6, 1:4])
-                np.testing.assert_array_equal(arrays[1], image[3:9, 2:7])
+                self.assertEqual([img.metadata['pixel_format'] for img in Capture(session).images], ['Mono12']*2)
+                np.testing.assert_array_equal(arrays[0], expected[2:6, 1:4])
+                np.testing.assert_array_equal(arrays[1], expected[3:9, 2:7])
                 self.assertFalse(list(session.parent.rglob('*_display.png')))
 
     def test_live_crop_keeps_full_frames_and_centroid_reference_epoch(self):

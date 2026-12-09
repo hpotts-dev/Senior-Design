@@ -187,6 +187,11 @@ class DiagnosticWindow(QtWidgets.QMainWindow):
         header.addWidget(icon)
         header.addWidget(heading)
         header.addStretch()
+        self.aligned_reference = QtWidgets.QPushButton("Set Aligned Reference")
+        self.aligned_reference.setToolTip(
+            "Average the next three minutes of valid Near Field and Far Field centroids separately.")
+        self.aligned_reference.clicked.connect(self._start_aligned_reference)
+        header.addWidget(self.aligned_reference)
         header.addWidget(QtWidgets.QLabel("●  Demo" if engine.simulated else "●  Live Basler"))
         layout.addLayout(header)
         grid = QtWidgets.QGridLayout()
@@ -450,6 +455,22 @@ class DiagnosticWindow(QtWidgets.QMainWindow):
         self.snapshot_interval.setValue(self.engine.cfg.recording.snapshot_interval_s)
         self.episodes = 0
 
+    def _start_aligned_reference(self):
+        self.engine.start_aligned_reference()
+        self._update_aligned_reference()
+
+    def _update_aligned_reference(self):
+        remaining, changes = self.engine.poll_aligned_reference()
+        if remaining:
+            minutes, seconds = divmod(remaining, 60)
+            self.aligned_reference.setText(f"Averaging Reference ({minutes}:{seconds:02d})")
+            self.aligned_reference.setEnabled(False)
+        elif not self.aligned_reference.isEnabled():
+            self.aligned_reference.setText("Set Aligned Reference")
+            self.aligned_reference.setEnabled(True)
+        if changes:
+            self._show_reference_changes(changes, refresh=False)
+
     def _references(self):
         self._show_reference_changes(self.engine.set_references_detailed())
 
@@ -487,7 +508,7 @@ class DiagnosticWindow(QtWidgets.QMainWindow):
         panel = self.panels[role]
         self._manual_reference(role, panel.reference_x.value(), panel.reference_y.value())
 
-    def _show_reference_changes(self, changes):
+    def _show_reference_changes(self, changes, *, refresh=True):
         for change in changes:
             panel = self.panels[change.role]
             if change.applied:
@@ -499,13 +520,15 @@ class DiagnosticWindow(QtWidgets.QMainWindow):
                 panel.reference_notice.setStyleSheet("color: #995100")
         count = sum(change.applied for change in changes)
         self.statusBar().showMessage(f"Set {count} of {len(changes)} references. See each camera's message.", 6000)
-        # Refresh even if the camera has not delivered another frame: the target is a UI action.
-        self.refresh()
+        # Redraw a changed target even if the camera has not delivered another frame.
+        if refresh:
+            self.refresh()
 
     def refresh(self):
         if self._config_applying:
             return
         self._update_auto_capture()
+        self._update_aligned_reference()
         for role, worker in self.engine.workers.items():
             panel = self.panels[role]
             item = worker.latest.read()
