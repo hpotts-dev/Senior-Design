@@ -274,13 +274,15 @@ class DataFlowTests(unittest.TestCase):
             self.assertEqual(len((session/"beam_data.csv").read_text().splitlines()), 2)
 
     def test_stream_offsets_and_rollover(self):
-        cfg = AppConfig(recording=RecordingConfig(start_recording=True, stream_rollover_MB=1))
+        camera = CameraConfig("far_field", pixel_format="Mono8")
+        cameras = tuple(camera if c.role == camera.role else c for c in AppConfig().cameras)
+        cfg = AppConfig(cameras=cameras, recording=RecordingConfig(start_recording=True, stream_rollover_MB=1))
         with TemporaryDirectory(dir=ROOT/"validation") as tmp:
             self.assertTrue(Path(tmp).resolve().is_relative_to(ROOT.resolve()))
             session = create_session(cfg, Path(tmp), True)
             recorder = AsyncRecorder(cfg, session)
             recorder.start()
-            p = CentroidProcessor(CameraConfig("far_field"), True)
+            p = CentroidProcessor(camera, True)
             for seq in range(1, 9):
                 image_frame = frame(np.full((512, 512), seq, np.uint8), seq)
                 recorder.submit(DiagnosticFrame(image_frame, p.process(image_frame)))
@@ -288,10 +290,13 @@ class DataFlowTests(unittest.TestCase):
             with (session/"frame_index.csv").open(newline="") as f:
                 rows = [r for r in csv.DictReader(f) if r["kind"] == "record"]
             self.assertEqual(len(rows), 8)
-            self.assertEqual(len(set(r["path"] for r in rows)), 2)
+            # Each 512 × 512 capture uses a uint16 container, so two fit per stream.
+            self.assertEqual(len(set(r["path"] for r in rows)), 4)
             self.assertGreater(int(rows[1]["byte_offset"]), 0)
             for seq, row in enumerate(rows, 1):
-                np.testing.assert_array_equal(load_saved_frame(session, row), seq)
+                saved = load_saved_frame(session, row)
+                self.assertEqual(saved.dtype, np.uint16)
+                np.testing.assert_array_equal(saved, (seq*4095+127)//255)
 
     def test_individual_npy_and_tiff_preserve_uint16_with_legacy_png_config(self):
         for fmt in ("npy", "png", "tiff"):
