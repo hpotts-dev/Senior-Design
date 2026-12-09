@@ -3,7 +3,7 @@
 For the current Beam Alignment dashboard, two-plane PID calibration and compact CSV capture, see the [dashboard guide](README.md). The procedures below describe the earlier interface and raw/report capture mode.
 
 
-The supplied configuration captures the **full 1456 × 1088 sensor in Mono12**, at zero offsets, with the default reference at the image center (727.5, 543.5). Far Field and Near Field request **12 fps**, while Dark Field requests **6 fps**. This profile passed a one-minute live recording and display test on this setup. All camera links negotiated 1 Gb/s in the hardware test. The sensor's 12-bit values (0–4095) are retained in 16-bit native files and PNGs. Separate 8-bit display PNGs make these images easy to view without changing the measurement data. Lossless Mono12p packing is used only during transmission, then decoded to the original uint16 pixel values. Live **Auto contrast (preview only)** improves visibility without changing image geometry or measurement data.
+The supplied configuration captures the **full 1456 × 1088 sensor in Mono12**, at zero offsets, with the default reference at the image center (727.5, 543.5). Far Field and Near Field request **12 fps**, while Dark Field requests **6 fps**. This profile passed a one-minute live recording and display test on this setup. All camera links negotiated 1 Gb/s in the hardware test. The sensor's 12-bit values (0–4095) are retained in 16-bit native files and PNGs. Lossless Mono12p packing is used only during transmission, then decoded to the original uint16 pixel values. The live preview maps native values to the fixed 0–4095 DN display range.
 
 ## Images and continuous recording
 
@@ -13,15 +13,15 @@ The supplied configuration captures the **full 1456 × 1088 sensor in Mono12**, 
 - **Save current frames (S)** saves the latest available frames immediately without changing the timer.
 - **Record (R)** additionally saves every arriving native frame. Turning it off leaves timed snapshots and centroid/PID logging active.
 
-Timed and manual snapshots each save a native raw frame, a native PNG, and (for 12/16-bit images) an 8-bit viewing PNG. Continuous recording saves native frames without creating a PNG for every frame. The interval is per camera and follows actual frame arrivals; unavailable cameras cannot provide a snapshot. Queue drops and disk failures are counted in the interface and logs.
+Timed and manual snapshots save a native raw frame and a native-depth TIFF. Continuous recording stores native frames at the selected stride. The interval is per camera and follows actual frame arrivals; unavailable cameras cannot provide a snapshot. Queue drops and disk failures are counted in the interface and logs.
 
 ## Centroid and PID data
 
-Only **Far Field and Near Field** calculate centroids. Only **Far Field** supplies the nominal PID calculation. Dark Field remains available for display, camera settings, background subtraction and image capture.
+Only **Far Field and Near Field** calculate centroids. Only **Far Field** supplies the nominal PID calculation. Dark Field remains available for display, camera settings and image capture.
 
 Press **Settings…** beneath Dark Field to adjust exposure, gain and requested FPS in its **Camera** tab. Delivered FPS and image dimensions appear when frames arrive. Centroid controls appear only for Far/Near Field. While unplugged, the dialog shows configured values and enables live editing after connection.
 
-**Auto contrast (preview only)** is also available beside the exposure controls. It keeps the preview bright by rescaling each frame, which can make different exposures look similar. Turn it off to see exposure/gain change displayed brightness; it immediately updates the matching switch beneath the image. Dark Field's **Raw brightness** mean/peak readings show actual sensor intensity regardless of preview contrast or background subtraction. Native recordings remain unchanged by the contrast switch.
+Live brightness follows the sensor values on a fixed grayscale range. Dark Field displays the raw mean and peak in DN.
 
 `human_readable/centroids.csv` contains exactly:
 
@@ -33,14 +33,14 @@ Centroid coordinates and errors are in delivered-frame pixels. Error is **measur
 
 The requested intervals are **83.3 ms** at 12 fps for Far/Near Field and **166.7 ms** at 6 fps for Dark Field. The **50 ms processing target** measures work after retrieval, independently of frame cadence. The configured 200 ms watchdog accommodates Far Field's 83.3 ms interval. Real angular feedback still needs measured, confirmed calibration.
 
-## Subtract background
+## Capture a centroid background
 
 1. Cover the selected camera manually so it receives no beam or ambient light.
-2. Press its **Subtract background…** button.
+2. Press its **Capture centroid background…** button under **Image controls**.
 3. Keep it covered while the requested frames are averaged; the default is **16 frames**, about 1.33 seconds at 12 fps or 2.67 seconds at 6 fps.
 4. Wait for **Background saved and active — uncover camera**, then remove the cover.
 
-Each pixel's averaged dark brightness is subtracted with clipping at zero. The reference applies to the live display, centroid calculation and readable PNGs. Original raw pixels are preserved. Saturation rejection uses the original sensor pixels so subtraction cannot hide clipping.
+Each pixel's averaged dark brightness is subtracted with clipping at zero. The reference applies to the Near Field and Far Field centroid calculations. The live display and exported images use the original sensor pixels. Saturation rejection uses the original sensor pixels so subtraction cannot hide clipping.
 
 The reference is saved in `backgrounds/` beside the active configuration; `background_file` records its path. Each capture archives its own copy. The map is tied to the camera serial, dimensions, offsets, pixel format, exposure and gain. Changing those settings requires a new dark capture. Real-camera and simulated references are kept incompatible. `background_frames` controls averaging. Clear `background_file` with the configuration editor to disable a reference. Fixed-pattern offsets can be removed; random noise cannot be fully removed this way.
 

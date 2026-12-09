@@ -15,30 +15,16 @@ from pathlib import Path
 from time import perf_counter
 
 import cv2
-import numpy as np
 
 from .capture_layout import capture_paths
-from .config import PIXEL_BITS, ROLES
+from .config import ROLES
 from .frame_io import load_saved_frame
 from .transport import STATES
-from .image_io import write_capture_preview, write_png
+from .image_io import write_png
 
 CAMERA_NAMES = {role: role.replace("_", " ").title() for role in ROLES}
 REASONS = {"ok": "Valid angular feedback", "uncalibrated": "Centroid detected; angular calibration unconfirmed",
            "low_flux": "Insufficient beam signal", "saturation": "Clipped pixels exceed the configured limit"}
-
-
-def background_for_saved_frame(background, image, row):
-    """Match a full delivered-frame dark reference to a recording-only crop."""
-    if row.get("saved_roi_x") in (None, "") and row.get("saved_roi_y") in (None, ""):
-        if background.shape != image.shape:
-            raise ValueError("Cropped frame is missing its saved-image origin")
-        return background
-    x, y = int(row.get("saved_roi_x") or 0), int(row.get("saved_roi_y") or 0)
-    height, width = image.shape
-    if x < 0 or y < 0 or x+width > background.shape[1] or y+height > background.shape[0]:
-        raise ValueError("Saved-image crop does not fit its archived background")
-    return background[y:y+height, x:x+width]
 
 
 def rows(path):
@@ -319,7 +305,7 @@ Initial configuration:
                 self.image_count += 1
                 role = next((r for r in ROLES if CAMERA_NAMES[r] == row["Camera"]), None)
                 if role:
-                    self.gallery[role] = row["Display preview path"]
+                    self.gallery[role] = row["PNG path"]
             return
         images = self.output/"images"
         images.mkdir(exist_ok=True)
@@ -341,26 +327,14 @@ Initial configuration:
                 name = f"frame_{int(row['sequence']):010d}_{kind}_{index:08d}.png"
                 target = folder/name
                 image = load_saved_frame(self.raw, row)
-                if row.get("background_reference"):
-                    reference = (self.raw/row["background_reference"]).resolve()
-                    if not reference.is_relative_to(self.raw.resolve()):
-                        raise ValueError("Background reference escapes raw capture folder")
-                    with np.load(reference, allow_pickle=False) as saved:
-                        image = cv2.subtract(image, background_for_saved_frame(saved["image"], image, row))
                 if not write_png(target, image):
                     raise OSError(f"Cannot write {target}")
-                pixel_format = self.cameras.get(role, {}).get("pixel_format", "Mono16")
-                if pixel_format not in PIXEL_BITS:
-                    pixel_format = "Mono16"
-                height, width = image.shape
-                preview, white = write_capture_preview(target, image, pixel_format, role, (0, 0, width, height))
-                scale = f"Auto contrast preview, 0–{white:.0f} DN after display background correction"
-                relative, display_relative = target.relative_to(self.output).as_posix(), preview.relative_to(self.output).as_posix()
+                relative = target.relative_to(self.output).as_posix()
                 raw_relative = Path(os.path.relpath(self.raw/row["path"], self.output)).as_posix()
                 writer.writerow([local, elapsed, CAMERA_NAMES.get(role, role), row["sequence"], row["kind"], relative,
-                                 display_relative, str(image.dtype), scale, raw_relative, row.get("byte_offset", 0)])
+                                 relative, str(image.dtype), "Native sensor DN", raw_relative, row.get("byte_offset", 0)])
                 self.image_count += 1
-                self.gallery[role] = display_relative
+                self.gallery[role] = relative
                 if self.image_count % 100 == 0:
                     self.status("generating PNG images", png_frames=self.image_count)
 
@@ -408,7 +382,7 @@ Initial configuration:
             "Blank angle cells mean angular feedback was unavailable; they are not zero error.\n"
             "Unconfirmed calibration is a notice, not a camera connection failure.\n"
             "Polling timeouts between slow frames are normal; acquisition errors are reported separately.\n"
-            "Raw files preserve native pixel values. PNGs apply the archived background reference when active; uint16 also has an 8-bit display preview.\n"
+            "Raw files and exported PNGs preserve native sensor values and bit depth.\n"
             "No centroid/reference markers are burned into native PNGs or raw frames.\n"
             "References and settings may change during capture; use feedback revision/settings history when comparing intervals.\n"
             "Raw data includes every saved frame. Preview sampling does not drop raw recordings.\n"
@@ -451,7 +425,7 @@ table{{border-collapse:collapse;width:100%;background:white}}td,th{{text-align:l
 <div class="scroll"><table><tr><th>Camera</th><th>Measurements</th><th>Detected centroids</th><th>Valid angular samples</th><th>RMS X/Y (px)</th><th>Detection status</th></tr>{''.join(camera_rows)}</table></div>
 <h2>Nominal PID</h2><p>Far Field only. States: {escape(str(dict(self.control_states)))}. Commands are normalized; no piezo drive was produced.</p>
 <p>Use PID equation for the sign convention, anti-windup, filtering, gains and limits. Use Nominal PID outputs for actual emitted commands and source-frame measurements.</p>
-<h2>Images</h2><p>{escape(coverage.capitalize())}. Native PNGs preserve precision. For 16-bit images, the gallery uses a separately labelled 8-bit display preview.</p>
+<h2>Images</h2><p>{escape(coverage.capitalize())}. The gallery uses native-depth images.</p>
 <div class="gallery">{gallery or '<p>No raw frames were recorded.</p>'}</div>
 <h2>Errors and detection notices</h2><p>{self.issue_count} grouped entries. Detection notices are separate from acquisition failures; see the CSV for every entry.</p>
 <div class="scroll"><table><tr><th>Severity</th><th>Source</th><th>Message</th><th>Affected samples/events</th></tr>{issues}</table></div>

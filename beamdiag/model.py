@@ -68,7 +68,6 @@ class Measurement:
 class DiagnosticFrame:
     frame: Frame
     measurement: Measurement | None  # Dark Field is display/capture only.
-    corrected_image: np.ndarray | None = None
     background_file: str = ""
     saved_image_roi: tuple[int, ...] = ()  # Snapshot of crop settings when this frame was acquired.
 

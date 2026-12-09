@@ -271,33 +271,18 @@ class DarkFieldSettingsUITests(unittest.TestCase):
         self.assertFalse(dialog.apply_button.isEnabled())
         self.assertIn("disconnected", dialog.status.text())
 
-    def test_preview_contrast_control_tracks_the_main_view_without_camera_changes(self):
-        dialog = self.open_dialog()
-        panel = self.window.panels['dark_field']
-        original = self.worker.cfg
-        self.assertTrue(dialog.preview_auto_contrast.isChecked())
-        dialog.preview_auto_contrast.click()
-        self.assertFalse(panel.auto_contrast.isChecked())
-        self.assertIn('fixed', dialog.preview_note.text())
-        self.assertFalse(dialog.dirty)
-        self.assertFalse(self.worker._settings_pending.is_set())
-        self.assertEqual(self.worker.cfg, original)
-        panel.auto_contrast.click()
-        self.assertTrue(dialog.preview_auto_contrast.isChecked())
-        self.assertIn('keeps the preview bright', dialog.preview_note.text())
-
-    def test_dark_raw_brightness_reports_sensor_pixels_not_background_corrected_pixels(self):
+    def test_dark_raw_brightness_reports_native_sensor_pixels(self):
         import numpy as np
         from beamdiag.model import DiagnosticFrame
         frame = self.worker.latest.read().frame
         image = np.full(frame.image.shape, 100, dtype=np.uint16)
         frame = replace(frame, image=image)
-        self.worker.latest.publish(DiagnosticFrame(frame, None, np.zeros_like(image)))
+        self.worker.latest.publish(DiagnosticFrame(frame, None))
         dialog = self.open_dialog()
         self.assertIn('mean 100.00 DN', dialog.live.text())
         self.assertIn('peak 100 DN', dialog.live.text())
         bright = replace(frame, image=image*5, received_ns=frame.received_ns+1)
-        self.worker.latest.publish(DiagnosticFrame(bright, None, np.zeros_like(image)))
+        self.worker.latest.publish(DiagnosticFrame(bright, None))
         dialog.refresh()
         self.assertIn('mean 500.00 DN', dialog.live.text())
         self.assertIn('peak 500 DN', dialog.live.text())

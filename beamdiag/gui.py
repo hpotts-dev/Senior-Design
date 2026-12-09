@@ -11,7 +11,7 @@ import cv2
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from .config import PID_SOURCE_ROLE
-from .display import camera_preview_u8, resize_preview
+from .display import preview_u8, resize_preview
 from .runtime import DiagnosticEngine
 
 
@@ -84,17 +84,9 @@ class CameraPanel(QtWidgets.QGroupBox):
         layout.addWidget(self.image, 1)
         self.options = QtWidgets.QWidget()
         details = QtWidgets.QVBoxLayout(self.options)
-        contrast = QtWidgets.QHBoxLayout()
-        self.auto_contrast = QtWidgets.QCheckBox("Auto contrast (preview only)")
-        self.auto_contrast.setChecked(True)
-        self.auto_contrast.setToolTip("Brighten dim images without changing exposure, recordings or centroid/PID values. "
-                                     "Sensor noise may also become visible. Uncheck for the full sensor range.")
-        contrast.addWidget(self.auto_contrast)
         self.display_range = QtWidgets.QLabel()
-        self.display_range.setToolTip("Native intensity mapped to black and white on screen; brighter preview pixels may clip.")
-        contrast.addWidget(self.display_range)
-        contrast.addStretch()
-        details.addLayout(contrast)
+        self.display_range.setToolTip("Native sensor brightness on a fixed grayscale range.")
+        details.addWidget(self.display_range)
         layout.addWidget(self.metrics)
         if role != "dark_field":
             self.trace = AxisPlot("Time (s)", "Displacement (px)", signed=True)
@@ -124,8 +116,8 @@ class CameraPanel(QtWidgets.QGroupBox):
         actions.addWidget(self.center)
         layout.addWidget(self.camera_settings)
         details.addLayout(actions)
-        self.background_button = QtWidgets.QPushButton("Subtract background…")
-        self.background_button.setToolTip("Cover this camera first, then press to average and save a per-pixel dark reference. Uncover after the saved message.")
+        self.background_button = QtWidgets.QPushButton("Capture centroid background…")
+        self.background_button.setToolTip("Cover this camera first, then press to save a dark reference for centroid analysis.")
         details.addWidget(self.background_button)
         self.background_notice = QtWidgets.QLabel("Cover camera before capturing a background.")
         self.background_notice.setWordWrap(True)
@@ -137,6 +129,8 @@ class CameraPanel(QtWidgets.QGroupBox):
                 editor.itemAt(index).widget().hide()
             self.use_centroid.hide()
             self.center.hide()
+            self.background_button.hide()
+            self.background_notice.hide()
             self.image.setCursor(QtCore.Qt.CursorShape.ArrowCursor)
         self.reference_notice = QtWidgets.QLabel("Click the image, or enter X/Y and press Set.")
         if role == "dark_field":
@@ -213,7 +207,6 @@ class DiagnosticWindow(QtWidgets.QMainWindow):
                 (self.engine.center_reference(r),)))
             panel.camera_settings.clicked.connect(lambda checked=False, r=role: self._camera_settings(r))
             panel.background_button.clicked.connect(lambda checked=False, r=role: self._background(r))
-            panel.auto_contrast.toggled.connect(lambda checked=False, r=role: self._display_contrast(r))
         pid = QtWidgets.QGroupBox()
         pid_layout = QtWidgets.QVBoxLayout(pid)
         pid_heading = QtWidgets.QHBoxLayout()
@@ -463,8 +456,7 @@ class DiagnosticWindow(QtWidgets.QMainWindow):
     def _camera_settings(self, role):
         if role not in self.settings_dialogs:
             from .settings_gui import CameraSettingsDialog
-            self.settings_dialogs[role] = CameraSettingsDialog(self.engine, role, self,
-                preview_control=self.panels[role].auto_contrast)
+            self.settings_dialogs[role] = CameraSettingsDialog(self.engine, role, self)
             panel = self.panels[role]
             dialog = self.settings_dialogs[role]
             if role == "dark_field":
@@ -510,10 +502,6 @@ class DiagnosticWindow(QtWidgets.QMainWindow):
         # Refresh even if the camera has not delivered another frame: the target is a UI action.
         self.refresh()
 
-    def _display_contrast(self, role: str):
-        self.panels[role].display_dirty = True
-        self.refresh()
-
     def refresh(self):
         if self._config_applying:
             return
@@ -525,13 +513,13 @@ class DiagnosticWindow(QtWidgets.QMainWindow):
             if item is None or (not new_frame and not panel.display_dirty):
                 continue
             frame, m = item.frame, item.measurement
-            image = item.corrected_image if item.corrected_image is not None else frame.image
+            image = frame.image
             scale = min(1.0, min(self.engine.cfg.display_width, max(1, panel.image.width()))/image.shape[1],
                         max(1, panel.image.height())/image.shape[0])
             if scale < 1:
                 image = resize_preview(image, max(1, round(image.shape[1]*scale)), max(1, round(image.shape[0]*scale)))
-            image, white = camera_preview_u8(image, worker.cfg.pixel_format, role, panel.auto_contrast.isChecked())
-            panel.display_range.setText(f"0–{white:.0f} DN")
+            image, white = preview_u8(image, worker.cfg.pixel_format)
+            panel.display_range.setText(f"Native range 0–{white} DN")
             # Display overlay lives in a small display-only copy; raw recorded pixels are untouched.
             display = cv2.cvtColor(image, cv2.COLOR_GRAY2RGB)
             height, width = frame.image.shape

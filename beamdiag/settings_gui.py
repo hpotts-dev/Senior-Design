@@ -7,7 +7,7 @@ from .config import PIXEL_BITS, PID_SOURCE_ROLE
 
 
 class CameraSettingsDialog(QtWidgets.QDialog):
-    def __init__(self, engine, role, parent=None, *, preview_control=None):
+    def __init__(self, engine, role, parent=None):
         super().__init__(parent)
         self.engine, self.role = engine, role
         self.worker = engine.workers[role]
@@ -96,20 +96,6 @@ class CameraSettingsDialog(QtWidgets.QDialog):
             field.setToolTip(tooltip)
             self.fields[key] = field
             form.addRow(label, field)
-        self.preview_auto_contrast = None
-        if preview_control is not None:
-            self.preview_auto_contrast = QtWidgets.QCheckBox("Auto contrast (preview only)")
-            self.preview_auto_contrast.setChecked(preview_control.isChecked())
-            self.preview_auto_contrast.setToolTip("Turn off to see exposure and gain change the displayed brightness. "
-                "This does not change camera settings, saved images or measurements.")
-            self.preview_note = QtWidgets.QLabel()
-            self.preview_note.setWordWrap(True)
-            camera_form.addRow(self.preview_auto_contrast)
-            camera_form.addRow(self.preview_note)
-            self.preview_auto_contrast.toggled.connect(preview_control.setChecked)
-            preview_control.toggled.connect(self.preview_auto_contrast.setChecked)
-            self.preview_auto_contrast.toggled.connect(self.update_preview_note)
-            self.update_preview_note()
         clipping = QtWidgets.QSpinBox()
         clipping.setRange(0, adc_max)
         clipping.setSpecialValueText(f"ADC maximum ({adc_max})")
@@ -203,15 +189,6 @@ class CameraSettingsDialog(QtWidgets.QDialog):
         if self.pending_id is None:
             self.status.setText("Edits are not yet applied. Press Apply to send them to the camera worker.")
             self.status.setStyleSheet("color: #995100")
-
-    def update_preview_note(self):
-        if self.preview_auto_contrast.isChecked():
-            self.preview_note.setText("Auto contrast keeps the preview bright as exposure changes. "
-                "Turn it off to see exposure and gain change image brightness. This switch takes effect immediately.")
-        else:
-            maximum = (1 << PIXEL_BITS[self.worker.cfg.pixel_format])-1
-            self.preview_note.setText(f"Preview brightness uses a fixed 0–{maximum} DN scale. "
-                "Exposure and gain changes now affect displayed brightness. Raw image values are unchanged.")
 
     def update_timing_note(self):
         fps = self.fields["fps"].value()

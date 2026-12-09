@@ -8,9 +8,9 @@ The viewer reads current compact sessions, earlier `raw_data` / `human_readable`
 
 ## Image brightness and storage
 
-Mono12 images contain values from 0 to 4095 inside a uint16 container. A generic image viewer may map those values against 65535 and make the image look faint. Auto contrast and optional median-floor removal affect only the post-processing preview, matching the live viewing approach. They do not change saved intensities, bit depth, or recorded measurements.
+Mono12 images contain values from 0 to 4095 inside a uint16 container. The live and post-processing displays map 0 DN to black and the pixel format's full-scale value to white. A generic viewer may map the same Mono12 values against 65535 and make the image look faint.
 
-New image captures use uncompressed TIFF with native unsigned pixel values. Open the matching `_display.png` in a regular image viewer for an 8-bit auto-contrast view of the saved area. Each TIFF has a `.tiff.json` sidecar with its original dimensions, crop, sensor origin, timing, and pixel format. Keep the sidecar with the TIFF. Previously saved PNG, TIFF and NPY stream captures remain readable.
+New image captures use uncompressed TIFF with native unsigned pixel values. Each TIFF has a `.tiff.json` sidecar with its original dimensions, crop, sensor origin, timing, and pixel format. Keep the sidecar with the TIFF. Previously saved PNG, TIFF and NPY stream captures remain readable.
 
 ## Save only an area of interest
 

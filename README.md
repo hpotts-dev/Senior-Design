@@ -1,6 +1,6 @@
 # Three-camera beam diagnostics
 
-**Offline review:** run `run_postprocess.cmd` to open a capture in the post-processing analytics GUI. See [Post-processing and saved-image areas](POST_PROCESSING.md) for line plots, native-image contrast, uncompressed TIFF capture, and saved-image cropping.
+**Offline review:** run `run_postprocess.cmd` to open a capture in the post-processing analytics GUI. See [Post-processing and saved-image areas](POST_PROCESSING.md) for line plots, native image display, uncompressed TIFF capture, and saved-image cropping.
 
 The Beam Alignment dashboard shows Near Field (NF) and Far Field (FF) position, displacement and spectra. A separate Dark Field (DF) view monitors incoming light. The nominal PID reports a normalized X/Y correction from the measured angle between the NF and FF planes.
 
@@ -38,7 +38,7 @@ If you are using a release older than **v1.1.0**, download and extract the curre
 | `centroids.csv` | Elapsed seconds, camera and frame ID, centroid X/Y, ΔX/ΔY in pixels, and validity. Invalid coordinates are blank. |
 | `average_fft.csv` | NF and FF frequency bins in Hz, window count, and mean real, imaginary and magnitude coefficients for X and Y in pixels. |
 | `pid.csv` | Input time, FF frame ID, controller state, paired approach angles in µrad and normalized X/Y outputs from the PID process. |
-| `images/<camera>/` | A native-depth TIFF, a metadata sidecar and an auto-contrast `_display.png` for each saved frame. Filenames include elapsed time and frame ID. |
+| `images/<camera>/` | A native-depth TIFF and a metadata sidecar for each saved frame. Filenames include elapsed time and frame ID. |
 | `session.json` | Capture start time, simulation flag, spatial transforms and plane separation. |
 
 The FFT uses acquisition timestamps to interpolate each uninterrupted run of valid samples onto the camera sampling grid. Complete, mean-subtracted Hann windows span up to three seconds or 256 samples. The graphs show the running average of one-sided magnitudes, which preserves peaks even when phase varies between windows. With 12 fps, the highest measurable frequency is 6 Hz. A gap or reference change starts a fresh segment. The default CSV interval is 60 seconds. Change it in **NF, FF or DF Settings → NF + FF spectrum average → Save FFT interval**. Stopping capture or closing the dashboard flushes the last interval. At least four contiguous valid samples are needed for a spectrum.
@@ -55,7 +55,7 @@ Run **configure_cameras.cmd**, assign the serial number for each role, and save.
 
 At launch, **run_basler.cmd** sets Near Field, Far Field and Dark Field to **100,000 µs** with automatic exposure disabled. Live camera settings show the hardware readback and allow changes for that run. A 100 ms exposure limits delivered cadence to about 10 fps or less. If you use saved backgrounds, recapture any taken at a different exposure.
 
-Use **Auto contrast (preview only)** in a camera’s **Settings → Camera** tab. NF and FF use a light-background preview. Turn it on to brighten dim previews automatically. Turn it off to see how exposure and gain change the preview brightness. Both controls update immediately and stay synchronized. Raw recordings retain the sensor values. [Capture and settings guide](LIVE_CAPTURE_GUIDE.md)
+The live and post-processing displays use a fixed grayscale range for the camera's pixel format. For Mono12, 0 DN maps to black and 4095 DN maps to white. Exposure and gain changes are visible on this scale. Use **Settings → Camera** to adjust those hardware settings. [Capture and settings guide](LIVE_CAPTURE_GUIDE.md)
 
 ## Run or build from source
 

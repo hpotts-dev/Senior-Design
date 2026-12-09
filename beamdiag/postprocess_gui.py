@@ -31,8 +31,6 @@ class ImagePanel(W.QGroupBox):
         self.label=W.QLabel('No saved images');self.label.setAlignment(QtCore.Qt.AlignCenter)
         self.label.setMinimumSize(220,160);self.label.setStyleSheet('background:#080c12;color:white')
         v.addWidget(self.label,1)
-        self.auto=W.QCheckBox('Auto contrast (view only)');self.auto.setChecked(True);v.addWidget(self.auto)
-        self.floor=W.QCheckBox('Remove median floor (view only)');self.floor.setChecked(role!='dark_field');v.addWidget(self.floor)
         self.range=W.QLabel();v.addWidget(self.range)
         self.select=W.QComboBox();v.addWidget(self.select)
         self.info=W.QLabel();self.info.setWordWrap(True);v.addWidget(self.info)
@@ -42,7 +40,7 @@ class ImagePanel(W.QGroupBox):
         v.addLayout(row)
         self.export=W.QPushButton('Export saved-image AOI…');v.addWidget(self.export)
         self.export.setToolTip('Crop only a new TIFF export. Existing capture and measurements stay unchanged.')
-        self.select.currentIndexChanged.connect(self.show_image);self.auto.toggled.connect(self.render);self.floor.toggled.connect(self.render)
+        self.select.currentIndexChanged.connect(self.show_image)
         self.export.clicked.connect(self.save_crop)
 
     def set_images(self,images):
@@ -63,18 +61,17 @@ class ImagePanel(W.QGroupBox):
             self.export.setEnabled(True);self.render()
         except (OSError,ValueError,KeyError) as exc:self.label.clear();self.label.setText(str(exc));self.info.setText('Image unavailable')
 
-    def render(self,*_):
+    def render(self):
         if self.current is None:return
         image=self.current
-        if self.floor.isChecked():image=np.maximum(image.astype(np.float32)-np.median(image),0).astype(image.dtype)
         item=self.images[self.select.currentIndex()]
         fmt=item.metadata.get('pixel_format','Mono8' if image.dtype==np.uint8 else 'Mono16')
         if fmt not in ('Mono8','Mono12','Mono16'):fmt='Mono16'
-        preview,white=preview_u8(image,fmt,self.auto.isChecked())
+        preview,white=preview_u8(image,fmt)
         w=max(1,self.label.width());h=max(1,self.label.height());scale=min(w/image.shape[1],h/image.shape[0])
         preview=resize_preview(preview,max(1,int(image.shape[1]*scale)),max(1,int(image.shape[0]*scale)))
         q=QtGui.QImage(preview.data,preview.shape[1],preview.shape[0],preview.strides[0],QtGui.QImage.Format_Grayscale8).copy()
-        self.label.setPixmap(QtGui.QPixmap.fromImage(q));self.range.setText(f'View white level: {white:g} DN (after optional floor removal)')
+        self.label.setPixmap(QtGui.QPixmap.fromImage(q));self.range.setText(f'Native range 0–{white} DN')
 
     def resizeEvent(self,event):super().resizeEvent(event);self.render()
 

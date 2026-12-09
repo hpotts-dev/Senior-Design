@@ -151,7 +151,7 @@ class ReferenceControlTests(unittest.TestCase):
         self.assertEqual((m.reference_x, m.reference_y, m.reference_revision), (12.125, 10.25, 1))
         self.assertAlmostEqual(m.error_x_px, m.centroid_x-12.125)
 
-    def test_preview_contrast_toggle_redraws_dim_frame_without_changing_measurements(self):
+    def test_live_view_renders_dim_native_values_on_fixed_scale(self):
         # Dark Field has no overlays, so inspect an actual rendered camera pixel.
         image = np.tile(np.arange(64, dtype=np.uint16), (64, 1))
         original = image.copy()
@@ -159,17 +159,9 @@ class ReferenceControlTests(unittest.TestCase):
         self.window.refresh()
         panel = self.window.panels["dark_field"]
         published = self.engine.workers["dark_field"].latest.read()
-        samples_before = len(self.engine._display_ages)
-        auto_pixel = panel.image.pixmap().toImage().pixelColor(32, 10).red()
-        self.assertTrue(panel.auto_contrast.isChecked())
-        self.assertGreater(auto_pixel, 100)
-        panel.auto_contrast.setChecked(False)
         fixed_pixel = panel.image.pixmap().toImage().pixelColor(32, 10).red()
-        self.assertLessEqual(fixed_pixel, 4)
+        self.assertEqual(fixed_pixel, 2)
         self.assertIn("4095", panel.display_range.text())
-        panel.auto_contrast.setChecked(True)
-        self.assertEqual(panel.image.pixmap().toImage().pixelColor(32, 10).red(), auto_pixel)
-        self.assertEqual(len(self.engine._display_ages), samples_before)
         self.assertIs(self.engine.workers["dark_field"].latest.read(), published)
         np.testing.assert_array_equal(published.frame.image, original)
         self.assertEqual(self.engine.workers["far_field"].processor.reference_state(64, 64), (31.5, 31.5, 0))

@@ -71,11 +71,9 @@ class SavedImageTests(unittest.TestCase):
                 origin = json.loads((session/'session.json').read_text())['started_host_ns']
                 recorder = (CompactRecorder if compact else AsyncRecorder)(cfg, session)
                 image = np.arange(120, dtype=np.uint16).reshape(10, 12)
-                corrected = np.zeros_like(image)
-                corrected[4, 3] = 30
                 for seq, roi in enumerate(((1, 2, 3, 4), (2, 3, 5, 6)), 1):
                     frame = Frame('far_field', seq, origin+seq*1000000, 0, image, sensor_offset_x=10)
-                    recorder.capture(DiagnosticFrame(frame, None, corrected_image=corrected, saved_image_roi=roi))
+                    recorder.capture(DiagnosticFrame(frame, None, saved_image_roi=roi))
                 recorder.start()
                 result = recorder.close()
                 self.assertEqual(result['write_errors'], 0)
@@ -83,7 +81,6 @@ class SavedImageTests(unittest.TestCase):
                 if compact:
                     files = sorted((session/'images'/'far_field').glob('*.tiff'))
                     arrays = [read_image(p) for p in files]
-                    previews = [p.with_name(p.stem+'_display.png') for p in files]
                 else:
                     with (session/'frame_index.csv').open(newline='') as f:
                         rows = list(csv.DictReader(f))
@@ -91,15 +88,14 @@ class SavedImageTests(unittest.TestCase):
                     self.assertEqual([int(r['sensor_offset_x']) for r in rows], [11, 12])
                     self.assertTrue(all(int(r['source_width']) == 12 for r in rows))
                     with (recorder.readable/'images_index.csv').open(newline='', encoding='utf-8-sig') as f:
-                        previews = [recorder.readable/r['Display preview path'] for r in csv.DictReader(f)]
+                        images = list(csv.DictReader(f))
+                    self.assertEqual(len(images), 2)
+                    for row, original in zip(images, arrays):
+                        self.assertEqual(row['Display preview path'], row['PNG path'])
+                        np.testing.assert_array_equal(read_image(recorder.readable/row['PNG path']), original)
                 np.testing.assert_array_equal(arrays[0], image[2:6, 1:4])
                 np.testing.assert_array_equal(arrays[1], image[3:9, 2:7])
-                self.assertEqual(len(previews), 2)
-                for preview, crop in zip(previews, (corrected[2:6, 1:4], corrected[3:9, 2:7])):
-                    self.assertTrue(preview.name.endswith('_display.png'))
-                    display = read_image(preview)
-                    self.assertEqual(display.dtype, np.uint8)
-                    np.testing.assert_array_equal(display, np.where(crop, 255, 0))
+                self.assertFalse(list(session.parent.rglob('*_display.png')))
 
     def test_live_crop_keeps_full_frames_and_centroid_reference_epoch(self):
         with TemporaryDirectory() as temp:

@@ -5,14 +5,6 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from .display import camera_preview_u8
-
-_PNG_OPTIONS = (cv2.IMWRITE_PNG_COMPRESSION, 1)
-_PREVIEW_PNG_OPTIONS = (*_PNG_OPTIONS, cv2.IMWRITE_PNG_STRATEGY, cv2.IMWRITE_PNG_STRATEGY_RLE)
-if hasattr(cv2, "IMWRITE_PNG_FILTER"):
-    # Avoid adaptive filter overhead on large, single-channel previews.
-    _PREVIEW_PNG_OPTIONS += (cv2.IMWRITE_PNG_FILTER, cv2.IMWRITE_PNG_FILTER_NONE)
-
 
 def _image_path(path):
     path = Path(path)
@@ -27,8 +19,8 @@ def _image_path(path):
     return Path("\\\\?\\"+absolute)
 
 
-def write_png(path, image, *, options=_PNG_OPTIONS):
-    okay, encoded = cv2.imencode(".png", image, options)
+def write_png(path, image):
+    okay, encoded = cv2.imencode(".png", image, [cv2.IMWRITE_PNG_COMPRESSION, 1])
     if not okay:
         raise OSError(f"PNG encoding failed: {path}")
     with _image_path(path).open("wb") as stream:
@@ -77,18 +69,9 @@ def write_capture_image(path, image, pixel_format, roi=(), metadata=None):
     info.update(schema=1, pixel_format=pixel_format, native_dtype=str(image.dtype),
                 source_shape=[height, width], saved_roi=list(crop),
                 sensor_origin=[sensor[0]+x, sensor[1]+y], compression="none",
-                intensity="native DN; display contrast does not alter saved values")
+                intensity="native sensor DN")
     with _image_path(path).open("wb") as stream:
         stream.write(memoryview(encoded))
     with _image_path(path.with_suffix(path.suffix+".json")).open("w", encoding="utf-8") as stream:
         json.dump(info, stream, indent=2)
     return info
-
-
-def write_capture_preview(path, image, pixel_format, role, crop):
-    """Write an 8-bit viewing copy for a native image with the same saved area."""
-    x, y, width, height = crop
-    display, white = camera_preview_u8(image[y:y+height, x:x+width], pixel_format, role)
-    target = path.with_name(path.stem+"_display.png")
-    write_png(target, display, options=_PREVIEW_PNG_OPTIONS)
-    return target, white

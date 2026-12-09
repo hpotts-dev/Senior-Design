@@ -115,7 +115,7 @@ Rows pair arrivals within 0.5 seconds; missing/invalid measurements have blank c
 Dark Field is displayed and saved but has no centroid calculation. Only FF drives PID.
 Timed snapshots start at the first frame and continue independently of the Record button.
 Saved TIFFs retain native pixel values with no compression. A saved-image area crops files only.
-Open the matching _display.png for an 8-bit auto-contrast view in a regular image viewer.
+Open the TIFF in the post-processing viewer to display it on the fixed sensor range.
 The legacy images_index.csv column named 'PNG path' also identifies new TIFF files.
 12-bit values (0..4095) are stored losslessly in 16-bit containers.
 Files are flushed after each row/frame. A crash can lose pending queues or an unfinished write;
