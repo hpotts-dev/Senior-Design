@@ -1,3 +1,4 @@
+# Basler acquisition starts each camera at 100000 us. The exposure values below are for simulation.
 [app]
 display_fps = 60.0
 display_width = 480

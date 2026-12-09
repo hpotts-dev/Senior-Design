@@ -1,5 +1,7 @@
 """Live-control validation, SDK restart/rollback, worker ownership and settings audit records."""
 from dataclasses import replace
+from contextlib import redirect_stdout
+from io import StringIO
 import json
 from pathlib import Path
 import socket
@@ -14,9 +16,11 @@ import numpy as np
 from beamdiag.camera_settings import live_values, with_live_settings
 from beamdiag.cameras import BaslerCamera, SimulatedCamera
 from beamdiag.centroid import CentroidProcessor
-from beamdiag.config import AppConfig, CameraConfig, PIDConfig, RecordingConfig, ROLES
+from beamdiag.config import AppConfig, CameraConfig, PIDConfig, RecordingConfig, ROLES, load_config
 from beamdiag.model import Frame
 from beamdiag.runtime import DiagnosticEngine
+from beamdiag.windows_paths import save_config
+import diagnostic_app
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -30,6 +34,24 @@ def wait_for(predicate, timeout=3):
 
 
 class LiveSettingValidationTests(unittest.TestCase):
+    def test_basler_launch_sets_all_cameras_to_100_ms_with_existing_configuration(self):
+        cameras = tuple(CameraConfig(role, serial=str(i), exposure_us=2000+1000*i)
+                        for i, role in enumerate(ROLES))
+        with TemporaryDirectory() as folder:
+            path = Path(folder)/"config.toml"
+            save_config(AppConfig(cameras=cameras), path)
+            args = ["diagnostic_app.py", "--config", str(path), "--headless", "--no-pid"]
+            for simulate in (False, True):
+                with self.subTest(simulate=simulate), patch("sys.argv", args+["--simulate"] if simulate else args), \
+                        patch("diagnostic_app.signal.signal"), patch("diagnostic_app.DiagnosticEngine") as engine, \
+                        redirect_stdout(StringIO()):
+                    engine.return_value.close.return_value = {}
+                    diagnostic_app.main()
+                    launched = engine.call_args.args[0]
+                    expected = [c.exposure_us for c in cameras] if simulate else [100_000.0]*3
+                    self.assertEqual([c.exposure_us for c in launched.cameras], expected)
+            self.assertEqual(load_config(path).cameras, cameras)
+
     def test_allowlist_blocks_geometry_and_calibration_changes(self):
         cfg = CameraConfig("far_field")
         for patch_values in ({"width": 100}, {"calibration_confirmed": True}, {"role": "near_field"},

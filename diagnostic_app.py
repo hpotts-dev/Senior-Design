@@ -17,7 +17,7 @@ import signal
 import sys
 import cv2
 
-from beamdiag.config import load_config, bandwidth_report, validate
+from beamdiag.config import HARDWARE_STARTUP_EXPOSURE_US, load_config, bandwidth_report, validate
 from beamdiag.cameras import discover_basler
 from beamdiag.runtime import DiagnosticEngine
 from beamdiag.windows_paths import default_config_path, ensure_config
@@ -74,6 +74,10 @@ def main() -> int:
             if configured is None:
                 return 1
             config_path, cfg = configured, load_config(configured)
+        if not args.simulate:
+            # Existing installations retain their own config.toml across updates.
+            cfg = replace(cfg, cameras=tuple(replace(camera, exposure_us=HARDWARE_STARTUP_EXPOSURE_US)
+                                             for camera in cfg.cameras))
         if not args.headless:
             # Diagnose a missing GUI dependency before starting acquisition.
             from beamdiag.gui import run_gui

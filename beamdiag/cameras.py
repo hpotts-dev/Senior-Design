@@ -288,6 +288,7 @@ class BaslerCamera:
                             self._set("TriggerMode", "Off", required=True)
             else:
                 self._set("TriggerMode", "Off")
+            self._set("ExposureMode", "Timed")
             self._set("ExposureAuto", "Off")
             self._set("GainAuto", "Off")
             transport_format = "Mono12p" if cfg.packed_transport else cfg.pixel_format

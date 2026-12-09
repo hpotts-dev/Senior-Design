@@ -21,7 +21,7 @@ from .capture_layout import capture_paths
 from .config import PIXEL_BITS, ROLES
 from .frame_io import load_saved_frame
 from .transport import STATES
-from .image_io import write_png
+from .image_io import write_capture_preview, write_png
 
 CAMERA_NAMES = {role: role.replace("_", " ").title() for role in ROLES}
 REASONS = {"ok": "Valid angular feedback", "uncalibrated": "Centroid detected; angular calibration unconfirmed",
@@ -349,14 +349,12 @@ Initial configuration:
                         image = cv2.subtract(image, background_for_saved_frame(saved["image"], image, row))
                 if not write_png(target, image):
                     raise OSError(f"Cannot write {target}")
-                preview, scale = target, "Native 8-bit values"
-                if image.dtype == np.uint16:
-                    bits = PIXEL_BITS.get(self.cameras.get(role, {}).get("pixel_format", "Mono16"), 16)
-                    preview = folder/(target.stem+"_display.png")
-                    display = cv2.convertScaleAbs(image, alpha=255/((1 << bits)-1))
-                    if not write_png(preview, display):
-                        raise OSError(f"Cannot write {preview}")
-                    scale = f"Display only: 0..{(1 << bits)-1} DN mapped to 0..255; native PNG preserves uint16"
+                pixel_format = self.cameras.get(role, {}).get("pixel_format", "Mono16")
+                if pixel_format not in PIXEL_BITS:
+                    pixel_format = "Mono16"
+                height, width = image.shape
+                preview, white = write_capture_preview(target, image, pixel_format, role, (0, 0, width, height))
+                scale = f"Auto contrast preview, 0–{white:.0f} DN after display background correction"
                 relative, display_relative = target.relative_to(self.output).as_posix(), preview.relative_to(self.output).as_posix()
                 raw_relative = Path(os.path.relpath(self.raw/row["path"], self.output)).as_posix()
                 writer.writerow([local, elapsed, CAMERA_NAMES.get(role, role), row["sequence"], row["kind"], relative,

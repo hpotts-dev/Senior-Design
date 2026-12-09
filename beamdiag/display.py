@@ -25,6 +25,13 @@ def preview_u8(image: np.ndarray, pixel_format: str, auto_contrast: bool = True)
     return cv2.convertScaleAbs(image, alpha=255/white), white
 
 
+def camera_preview_u8(image: np.ndarray, pixel_format: str, role: str, auto_contrast: bool = True):
+    if role != "dark_field" and auto_contrast:
+        floor = float(np.percentile(image[::4, ::4], 50))
+        image = cv2.subtract(image, floor)
+    return preview_u8(image, pixel_format, auto_contrast)
+
+
 def resize_preview(image: np.ndarray, width: int, height: int) -> np.ndarray:
     """Preserve the whole view while using fast integer averaging before fractional resizing."""
     while image.shape[1] >= 2*width and image.shape[0] >= 2*height:

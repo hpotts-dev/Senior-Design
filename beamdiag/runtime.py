@@ -16,6 +16,7 @@ import shutil
 import numpy as np
 
 from .alignment import ApproachAngle, DarkFieldMonitor, DisplacementSeries
+from .auto_capture import AutoCaptureTrigger
 from .compact import CompactRecorder
 from .cameras import BaslerCamera, SimulatedCamera
 from .centroid import CentroidProcessor
@@ -273,6 +274,8 @@ class CameraWorker:
                             self._centroid_times.append(measurement.centroid_ms)
                             self._deadline_misses += measurement.host_processing_ms > self.engine.cfg.latency_target_ms
             except Exception as exc:
+                if self.cfg.role == "near_field":
+                    self.engine.auto_capture.camera_interrupted()
                 with self._lock:
                     self._state, self._error = "retrying", str(exc)
                     self._errors += 1
@@ -304,6 +307,7 @@ class DiagnosticEngine:
         self._capture_lifecycle = Lock()
         self._capture_lock = Lock()
         self._capture_started_ns = 0
+        self.auto_capture = AutoCaptureTrigger()
         self._record_all = cfg.recording.start_recording
         self._recording_result = {**recording_counts(), "frame_queue": 0, "telemetry_queue": 0,
                                   "host_to_saved": percentiles(()), "drain_complete": True}
@@ -427,6 +431,10 @@ class DiagnosticEngine:
     def submit_frame(self, item: DiagnosticFrame, fps: float):
         m = item.measurement
         if m is not None:
+            if m.role == "near_field":
+                # A clipped beam can still be present even when its centroid is rejected.
+                present = math.isfinite(m.flux) and m.flux > self.workers[m.role].cfg.min_flux
+                self.auto_capture.observe(m.received_ns, present, fps)
             # Preview history and spectra are live independently of capture.
             self.series[m.role].add(m, fps, self.cfg.recording.fft_interval_s, lambda *_: None)
         with self._capture_lock:

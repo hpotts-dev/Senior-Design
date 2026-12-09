@@ -26,18 +26,19 @@ If you are using a release older than **v1.1.0**, download and extract the curre
 - Open **PID → Settings** for gains, limits and timing. For hardware, open **Capture → Configuration** and set each NF/FF camera’s `plane_mm_per_pixel` to its measured 2×2 transform into the same transverse coordinate system. Set `pid.plane_separation_mm` to the positive axial distance between the imaged planes. The per-axis angle in µrad is `1e6 × atan2(FF displacement − NF displacement, plane separation)`, with lengths in mm. Each input uses its own reference. The software pairs each sample once, checks the age of the older sample, and holds output at zero on invalid or expired feedback. Simulation uses 0.00345 mm/px and 200 mm unless overridden.
 - **Show DF** opens the live image and its settings. A mean native frame brightness above the configured limit for the hold time changes **OK** to **BAD** and opens one alert per episode. Defaults are 100 DN and 0.5 s. Set the limit against the normal dark-field signal at your operating exposure and gain. Live camera edits last for the session. Use **Capture → Configuration → Save & Apply** to retain them.
 - The dashboard opens with live previews and no capture running. Click the green **Start Capture** button to save data and images. Click the red **Stop Capture** button to finish the session while the dashboard stays live. Saving and applying a full configuration also finishes an active capture.
+- Turn on **Automatic Capture** under **Output Settings** to start a session after the Near Field beam stays present for 60 seconds and end it after 180 seconds of continuous absence. The trigger uses the Near Field analysis area, background and signal thresholds. A camera interruption resets the observation timer. Automatic mode stays armed for the next session. Using **Start Capture** or **Stop Capture** switches back to manual control.
 - **Output Settings** controls the timed image cadence for all three cameras. New installations start at five seconds. During capture, press **S** for an extra snapshot or select **Capture → Record all frames** to save additional images at the configured recording stride.
 
 ## Capture files
 
-**View Output Data** opens the active or most recent capture folder. Each press of **Start Capture** creates a new folder named for the local start time. Image and measurement times are relative to that start.
+**View Output Data** opens the active or most recent capture folder. Every manual or automatic start creates a new folder named for the local start time. Image and measurement times are relative to that start.
 
 | File | Contents |
 | --- | --- |
 | `centroids.csv` | Elapsed seconds, camera and frame ID, centroid X/Y, ΔX/ΔY in pixels, and validity. Invalid coordinates are blank. |
 | `average_fft.csv` | NF and FF frequency bins in Hz, window count, and mean real, imaginary and magnitude coefficients for X and Y in pixels. |
 | `pid.csv` | Input time, FF frame ID, controller state, paired approach angles in µrad and normalized X/Y outputs from the PID process. |
-| `images/<camera>/` | One lossless native-depth PNG per selected exposure, with elapsed time and frame ID in the name. |
+| `images/<camera>/` | A native-depth TIFF, a metadata sidecar and an auto-contrast `_display.png` for each saved frame. Filenames include elapsed time and frame ID. |
 | `session.json` | Capture start time, simulation flag, spatial transforms and plane separation. |
 
 The FFT uses acquisition timestamps to interpolate each uninterrupted run of valid samples onto the camera sampling grid. Complete, mean-subtracted Hann windows span up to three seconds or 256 samples. The graphs show the running average of one-sided magnitudes, which preserves peaks even when phase varies between windows. With 12 fps, the highest measurable frequency is 6 Hz. A gap or reference change starts a fresh segment. The default CSV interval is 60 seconds. Change it in **NF, FF or DF Settings → NF + FF spectrum average → Save FFT interval**. Stopping capture or closing the dashboard flushes the last interval. At least four contiguous valid samples are needed for a spectrum.
@@ -51,6 +52,8 @@ Install [Basler pylon with GigE support](https://www.baslerweb.com/en/software/p
 The **YuanLey YS2083GS-P** switch powers and connects the three GigE cameras and carries their images over one shared uplink to the PC. Set the switch to **Default/Standard**. Connect **Near Field to port 6**, **Far Field to port 7**, **Dark Field to port 8**, and **the PC Ethernet adapter to uplink port 9**. Confirm that each link negotiates 1 Gb/s and that all cameras appear in pylon Viewer, then close Viewer. The supplied full-sensor profile uses lossless packed Mono12 and requests 12 fps for Far and Near Field and 6 fps for Dark Field. [Network setup](NETWORK_SETUP.md)
 
 Run **configure_cameras.cmd**, assign the serial number for each role, and save. Then open **run_basler.cmd**. Verify both spatial transforms and the plane separation before using nominal feedback.
+
+At launch, **run_basler.cmd** sets Near Field, Far Field and Dark Field to **100,000 µs** with automatic exposure disabled. Live camera settings show the hardware readback and allow changes for that run. A 100 ms exposure limits delivered cadence to about 10 fps or less. If you use saved backgrounds, recapture any taken at a different exposure.
 
 Use **Auto contrast (preview only)** in a camera’s **Settings → Camera** tab. NF and FF use a light-background preview. Turn it on to brighten dim previews automatically. Turn it off to see how exposure and gain change the preview brightness. Both controls update immediately and stay synchronized. Raw recordings retain the sensor values. [Capture and settings guide](LIVE_CAPTURE_GUIDE.md)
 

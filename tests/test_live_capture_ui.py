@@ -2,11 +2,13 @@
 import json
 import os
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from time import perf_counter, sleep
+from time import perf_counter, perf_counter_ns, sleep
 import unittest
+from unittest.mock import patch
 from PySide6 import QtCore, QtTest
 from beamdiag.config import AppConfig, CameraConfig, RecordingConfig, ROLES, load_config
 from beamdiag.gui import DiagnosticWindow, create_application
@@ -123,6 +125,59 @@ class LiveCaptureUITests(unittest.TestCase):
         self.assertIn("Cannot apply", dialog.notice.text())
         self.assertIsNone(dialog.task)
         self.assertEqual(self.config.read_bytes(), before)
+
+    def test_automatic_capture_uses_near_field_and_rearms_after_stop(self):
+        self.wait_for(lambda: all(w.latest.read() for w in self.engine.workers.values()))
+        self.window.timer.stop()
+        base = perf_counter_ns()+10_000_000_000
+        ns = 1_000_000_000
+        near = self.engine.workers["near_field"].latest.read()
+        far = self.engine.workers["far_field"].latest.read()
+
+        def submit(item, second, present=True):
+            stamp = base+second*ns
+            # Clipping can invalidate a centroid without making the beam disappear.
+            measurement = replace(item.measurement, received_ns=stamp, flux=10000 if present else 0,
+                                  centroid_valid=False, reason="saturation" if present else "low_flux")
+            self.engine.submit_frame(replace(item, measurement=measurement), 10)
+
+        def poll(second):
+            with patch("beamdiag.gui.perf_counter_ns", return_value=base+second*ns):
+                self.window._update_auto_capture()
+
+        auto = self.window.auto_capture_button
+        self.assertFalse(auto.isChecked())
+        with patch("beamdiag.gui.perf_counter_ns", return_value=base):
+            auto.click()
+        for second in range(61):
+            submit(far, second)
+        poll(60)
+        self.assertFalse(self.engine.capture_active)
+
+        for second in range(61, 122):
+            submit(near, second)
+        poll(121)
+        self.assertTrue(self.engine.capture_active)
+        first = self.engine.capture_dir
+        self.assertEqual(self.window.capture_button.text(), "Stop Capture")
+
+        for second in range(122, 302):
+            submit(near, second, present=False)
+        poll(301)
+        self.assertTrue(self.engine.capture_active)
+        submit(near, 302, present=False)
+        poll(302)
+        self.assertFalse(self.engine.capture_active)
+        self.assertTrue(auto.isChecked())
+
+        for second in range(303, 364):
+            submit(near, second)
+        poll(363)
+        self.assertTrue(self.engine.capture_active)
+        self.assertNotEqual(self.engine.capture_dir, first)
+        self.window.capture_button.click()
+        self.assertFalse(self.engine.capture_active)
+        self.assertFalse(auto.isChecked())
 
     def test_full_config_apply_restarts_workers_and_keeps_window_usable(self):
         self.window.capture_button.click()

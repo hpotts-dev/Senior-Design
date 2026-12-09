@@ -8,6 +8,7 @@ import tomllib
 
 ROLES = ("far_field", "dark_field", "near_field")
 PID_SOURCE_ROLE = "far_field"
+HARDWARE_STARTUP_EXPOSURE_US = 100_000.0
 PIXEL_BITS = {"Mono8": 8, "Mono12": 12, "Mono16": 16}
 
 

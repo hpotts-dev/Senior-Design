@@ -20,7 +20,7 @@ from .model import DiagnosticFrame, Measurement
 from .timing import percentiles
 from .camera_settings import SettingsEvent
 from .capture_layout import RAW_FOLDER, READABLE_FOLDER
-from .image_io import write_capture_image, validate_saved_roi
+from .image_io import write_capture_image, write_capture_preview, validate_saved_roi
 from .frame_io import write_npy_record
 from .live_output import CaptureClock, CentroidTable, IMAGE_HEADER, ERROR_HEADER, initialize_readable
 
@@ -305,12 +305,14 @@ class AsyncRecorder:
         folder = self.readable/"images"/frame.role
         folder.mkdir(parents=True, exist_ok=True)
         target = folder/f"frame_{frame.sequence:010d}_{kind}_{queued}.tiff"
-        write_capture_image(target, image, self.camera_configs[frame.role].pixel_format,
+        pixel_format = self.camera_configs[frame.role].pixel_format
+        info = write_capture_image(target, image, pixel_format,
             item.saved_image_roi, {"role": frame.role, "sequence": frame.sequence,
                 "received_ns": frame.received_ns, "time_s": self.clock.time(frame.received_ns)[1],
                 "sensor_origin": [frame.sensor_offset_x, frame.sensor_offset_y]})
-        preview = target
-        scale = "Native DN, uncompressed TIFF; use post-processing auto contrast for viewing"
+        display_image = item.corrected_image if item.corrected_image is not None else image
+        preview, white = write_capture_preview(target, display_image, pixel_format, frame.role, info["saved_roi"])
+        scale = f"Auto contrast preview, 0–{white:.0f} DN after display background correction"
         local, elapsed = self.clock.time(frame.received_ns)
         writer.writerow([local, elapsed, frame.role.replace("_", " ").title(), frame.sequence, kind,
             target.relative_to(self.readable).as_posix(), preview.relative_to(self.readable).as_posix(),

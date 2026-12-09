@@ -3,7 +3,7 @@ import csv
 from queue import Empty
 from time import perf_counter_ns
 from .recording import AsyncRecorder
-from .image_io import write_capture_image
+from .image_io import write_capture_image, write_capture_preview
 
 
 class CompactRecorder(AsyncRecorder):
@@ -26,7 +26,8 @@ class CompactRecorder(AsyncRecorder):
                     folder.mkdir(parents=True, exist_ok=True)
                     elapsed = self.clock.time(frame.received_ns)[1]
                     path = folder/f"{elapsed:.6f}s_{frame.sequence}_{kind}_{queued}.tiff"
-                    write_capture_image(path, frame.image, self.camera_configs[frame.role].pixel_format,
+                    pixel_format = self.camera_configs[frame.role].pixel_format
+                    info = write_capture_image(path, frame.image, pixel_format,
                         item.saved_image_roi, {"role": frame.role, "sequence": frame.sequence,
                             "received_ns": frame.received_ns, "time_s": elapsed, "kind": kind,
                             "sensor_origin": [frame.sensor_offset_x, frame.sensor_offset_y]})
@@ -34,6 +35,8 @@ class CompactRecorder(AsyncRecorder):
                     self._count("tiff_frames_saved")
                     with self._lock:
                         self._save_latencies.append((perf_counter_ns()-frame.received_ns)/1e6)
+                    display_image = item.corrected_image if item.corrected_image is not None else frame.image
+                    write_capture_preview(path, display_image, pixel_format, frame.role, info["saved_roi"])
                 except Exception as exc:
                     self._error(exc)
                 finally:

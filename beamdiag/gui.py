@@ -11,7 +11,7 @@ import cv2
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from .config import PID_SOURCE_ROLE
-from .display import preview_u8, resize_preview
+from .display import camera_preview_u8, resize_preview
 from .runtime import DiagnosticEngine
 
 
@@ -253,6 +253,16 @@ class DiagnosticWindow(QtWidgets.QMainWindow):
         self.capture_button.setObjectName("captureButton")
         self.capture_button.clicked.connect(self._toggle_capture)
         output_layout.addWidget(self.capture_button)
+        self.auto_capture_button = QtWidgets.QPushButton("Automatic Capture")
+        self.auto_capture_button.setObjectName("autoCaptureButton")
+        self.auto_capture_button.setCheckable(True)
+        self.auto_capture_button.setToolTip("Start after 1 minute with a Near Field beam. Stop after 3 minutes without it.")
+        self.auto_capture_button.clicked.connect(self._arm_auto_capture)
+        output_layout.addWidget(self.auto_capture_button)
+        self.auto_capture_status = QtWidgets.QLabel()
+        self.auto_capture_status.setWordWrap(True)
+        self.auto_capture_status.hide()
+        output_layout.addWidget(self.auto_capture_status)
         timed = QtWidgets.QHBoxLayout()
         timed.addWidget(QtWidgets.QLabel("Capture one image every"))
         self.snapshot_interval = QtWidgets.QDoubleSpinBox()
@@ -305,6 +315,10 @@ class DiagnosticWindow(QtWidgets.QMainWindow):
 
     def _sync_capture_controls(self):
         active = self.engine.capture_active
+        _, auto_status = self.engine.auto_capture.evaluate(perf_counter_ns(), active)
+        self.auto_capture_button.setChecked(bool(auto_status))
+        self.auto_capture_status.setText(auto_status)
+        self.auto_capture_status.setVisible(bool(auto_status))
         label = "Stop Capture" if active else "Start Capture"
         if self.capture_button.text() != label:
             self.capture_button.setText(label)
@@ -332,27 +346,46 @@ class DiagnosticWindow(QtWidgets.QMainWindow):
         return ""
 
     def _toggle_capture(self):
-        active = self.engine.capture_active
-        if active:
+        self.engine.auto_capture.arm(None)
+        self._change_capture(not self.engine.capture_active)
+
+    def _arm_auto_capture(self, enabled):
+        self.engine.auto_capture.arm(perf_counter_ns() if enabled else None)
+        self._sync_capture_controls()
+
+    def _update_auto_capture(self):
+        if self.engine.stop.is_set():
+            return
+        action, status = self.engine.auto_capture.evaluate(perf_counter_ns(), self.engine.capture_active)
+        if status != self.auto_capture_status.text():
+            self.auto_capture_status.setText(status)
+        if action is not None:
+            self._change_capture(action, automatic=True)
+
+    def _change_capture(self, start, *, automatic=False):
+        if not start:
             self.capture_button.setText("Stopping Capture…")
             self.capture_button.setEnabled(False)
             self.capture_button.repaint()
             QtWidgets.QApplication.setOverrideCursor(QtGui.QCursor(QtCore.Qt.CursorShape.WaitCursor))
         try:
-            if active:
+            if not start:
                 result = self.engine.stop_capture()
                 issues = self._capture_issues(result)
-                message = ("Capture stopped." if result["drain_complete"]
-                           else "Capture stopped before all queued data was written.")
+                message = "Automatic capture stopped." if automatic else "Capture stopped."
+                if not result["drain_complete"]:
+                    message = "Capture stopped before all queued data was written."
                 self.statusBar().showMessage(f"{message} {issues}".rstrip(), 8000 if issues or not result["drain_complete"] else 4000)
             else:
                 self.engine.start_capture()
-                self.statusBar().showMessage("Capture started.", 4000)
+                self.statusBar().showMessage("Automatic capture started." if automatic else "Capture started.", 4000)
         except (OSError, RuntimeError, ValueError) as exc:
-            action = "stop" if active else "start"
+            if automatic:
+                self.engine.auto_capture.arm(None)
+            action = "start" if start else "stop"
             self.statusBar().showMessage(f"Cannot {action} capture: {exc}", 8000)
         finally:
-            if active:
+            if not start:
                 QtWidgets.QApplication.restoreOverrideCursor()
                 self.capture_button.setEnabled(True)
             self._sync_capture_controls()
@@ -484,6 +517,7 @@ class DiagnosticWindow(QtWidgets.QMainWindow):
     def refresh(self):
         if self._config_applying:
             return
+        self._update_auto_capture()
         for role, worker in self.engine.workers.items():
             panel = self.panels[role]
             item = worker.latest.read()
@@ -496,10 +530,7 @@ class DiagnosticWindow(QtWidgets.QMainWindow):
                         max(1, panel.image.height())/image.shape[0])
             if scale < 1:
                 image = resize_preview(image, max(1, round(image.shape[1]*scale)), max(1, round(image.shape[0]*scale)))
-            if role != "dark_field" and panel.auto_contrast.isChecked():
-                floor = float(np.percentile(image[::4, ::4], 50))
-                image = cv2.subtract(image, floor)
-            image, white = preview_u8(image, worker.cfg.pixel_format, panel.auto_contrast.isChecked())
+            image, white = camera_preview_u8(image, worker.cfg.pixel_format, role, panel.auto_contrast.isChecked())
             panel.display_range.setText(f"0–{white:.0f} DN")
             # Display overlay lives in a small display-only copy; raw recorded pixels are untouched.
             display = cv2.cvtColor(image, cv2.COLOR_GRAY2RGB)
@@ -632,6 +663,7 @@ def create_application():
                         background: #e8edf4; padding: 3px 13px; font-size: 19px; }
         QPushButton { background: #eaf0f6; border: 1px solid #a6b4c4; padding: 7px 12px; border-radius: 4px; }
         QPushButton:hover { background: #dae8fa; }
+        QPushButton#autoCaptureButton:checked { background: #d4e6ff; border: 1px solid #2677de; }
         QPushButton#viewData { color: white; background: #075bee; font-weight: bold; padding: 12px; }
         QLabel#dfStatus { background: white; border: 1px solid #acbbcd; padding: 7px; font-size: 18px; }
     """)
