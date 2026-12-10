@@ -181,6 +181,10 @@ class LiveCaptureTests(unittest.TestCase):
             self.assertIsNotNone(load_background(cfg, self.config))
             self.assertTrue((engine.session/worker._background_archive).exists())
             self.assertIsNone(engine.workers["dark_field"].latest.read().measurement)
+            for camera_worker in engine.workers.values():
+                wait_for(lambda: camera_worker.latest.read().corrected_image is not None)
+                item = camera_worker.latest.read()
+                np.testing.assert_array_equal(item.corrected_image, subtract_background(item.frame.image, camera_worker._background))
             engine.queue_camera_settings("far_field", {"background": 2})
             wait_for(lambda: worker.cfg.background == 2 and not worker._applying_settings)
             self.assertEqual(engine.current_config().cameras[0].background, 2)

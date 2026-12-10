@@ -250,9 +250,9 @@ class CameraWorker:
                     frame = replace(frame, sequence=self._frames+1)
                     self._background_step(frame)
                     # Dark Field has no centroid/moment calculation or telemetry rows.
+                    corrected = subtract_background(frame.image, self._background)
                     measurement = None
                     if self.cfg.role != "dark_field":
-                        corrected = subtract_background(frame.image, self._background)
                         analysis = replace(frame, image=corrected) if corrected is not None else frame
                         measurement = self.processor.process(analysis, native_image=frame.image)
                     # Publish feedback before UI handoff and before any recording queue operations.
@@ -262,7 +262,7 @@ class CameraWorker:
                         self.engine.approach.publish(measurement, self.engine.cfg.pid.max_sample_age_ms,
                                                      self.engine.publisher.send)
                     item = DiagnosticFrame(frame, measurement, background_file=self._background_archive,
-                                           saved_image_roi=self.cfg.saved_image_roi)
+                                           saved_image_roi=self.cfg.saved_image_roi, corrected_image=corrected)
                     self.latest.publish(item)
                     self.engine.submit_frame(item, self.sample_fps)
                     retry_delay = 0.2

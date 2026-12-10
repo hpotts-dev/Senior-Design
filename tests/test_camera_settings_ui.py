@@ -271,6 +271,27 @@ class DarkFieldSettingsUITests(unittest.TestCase):
         self.assertFalse(dialog.apply_button.isEnabled())
         self.assertIn("disconnected", dialog.status.text())
 
+    def test_dark_background_subtraction_restores_fixed_scale_preview(self):
+        import numpy as np
+        from beamdiag.model import DiagnosticFrame
+        dialog = self.open_dialog()
+        panel = self.window.panels["dark_field"]
+        dialog.tabs.setCurrentWidget(panel.options)
+        self.assertTrue(panel.background_button.isVisible())
+        self.assertEqual(panel.background_button.text(), "Subtract background…")
+        panel.background_button.setEnabled(True)
+        with patch.object(self.worker, "request_background") as capture:
+            panel.background_button.click()
+            capture.assert_called_once_with()
+        original = self.worker.latest.read().frame
+        image = np.full(original.image.shape, 2048, dtype=np.uint16)
+        frame = replace(original, sequence=original.sequence+1, image=image)
+        self.worker.latest.publish(DiagnosticFrame(frame, None, corrected_image=np.full_like(image, 1024)))
+        self.window.refresh()
+        pixmap = panel.image.pixmap().toImage()
+        self.assertEqual(pixmap.pixelColor(0, 0).red(), 64)
+        np.testing.assert_array_equal(frame.image, image)
+
     def test_dark_raw_brightness_reports_native_sensor_pixels(self):
         import numpy as np
         from beamdiag.model import DiagnosticFrame

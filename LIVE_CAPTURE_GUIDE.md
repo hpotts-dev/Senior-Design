@@ -17,7 +17,7 @@ Timed and manual snapshots save a native raw frame and a native-depth TIFF. Cont
 
 ## Centroid and PID data
 
-Only **Far Field and Near Field** calculate centroids. Only **Far Field** supplies the nominal PID calculation. Dark Field remains available for display, camera settings and image capture.
+Only **Far Field and Near Field** calculate centroids. Only **Far Field** supplies the nominal PID calculation. Dark Field remains available for display, camera settings, background subtraction and image capture.
 
 Press **Settings…** beneath Dark Field to adjust exposure, gain and requested FPS in its **Camera** tab. Delivered FPS and image dimensions appear when frames arrive. Centroid controls appear only for Far/Near Field. While unplugged, the dialog shows configured values and enables live editing after connection.
 
@@ -33,14 +33,14 @@ Centroid coordinates and errors are in delivered-frame pixels. Error is **measur
 
 The requested intervals are **83.3 ms** at 12 fps for Far/Near Field and **166.7 ms** at 6 fps for Dark Field. The **50 ms processing target** measures work after retrieval, independently of frame cadence. The configured 200 ms watchdog accommodates Far Field's 83.3 ms interval. Real angular feedback still needs measured, confirmed calibration.
 
-## Capture a centroid background
+## Subtract background
 
 1. Cover the selected camera manually so it receives no beam or ambient light.
-2. Press its **Capture centroid background…** button under **Image controls**.
+2. Press its **Subtract background…** button under **Image controls**.
 3. Keep it covered while the requested frames are averaged; the default is **16 frames**, about 1.33 seconds at 12 fps or 2.67 seconds at 6 fps.
 4. Wait for **Background saved and active — uncover camera**, then remove the cover.
 
-Each pixel's averaged dark brightness is subtracted with clipping at zero. The reference applies to the Near Field and Far Field centroid calculations. The live display and exported images use the original sensor pixels. Saturation rejection uses the original sensor pixels so subtraction cannot hide clipping.
+Each pixel's averaged dark brightness is subtracted with clipping at zero. The reference applies to the live display for all three cameras and the Near Field and Far Field centroid calculations. Exported images retain the original sensor pixels. Saturation rejection uses the original sensor pixels so subtraction cannot hide clipping.
 
 The reference is saved in `backgrounds/` beside the active configuration; `background_file` records its path. Each capture archives its own copy. The map is tied to the camera serial, dimensions, offsets, pixel format, exposure and gain. Changing those settings requires a new dark capture. Real-camera and simulated references are kept incompatible. `background_frames` controls averaging. Clear `background_file` with the configuration editor to disable a reference. Fixed-pattern offsets can be removed; random noise cannot be fully removed this way.
 

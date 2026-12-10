@@ -116,8 +116,8 @@ class CameraPanel(QtWidgets.QGroupBox):
         actions.addWidget(self.center)
         layout.addWidget(self.camera_settings)
         details.addLayout(actions)
-        self.background_button = QtWidgets.QPushButton("Capture centroid background…")
-        self.background_button.setToolTip("Cover this camera first, then press to save a dark reference for centroid analysis.")
+        self.background_button = QtWidgets.QPushButton("Subtract background…")
+        self.background_button.setToolTip("Cover this camera first, then press to average and save a per-pixel dark reference. Uncover after the saved message.")
         details.addWidget(self.background_button)
         self.background_notice = QtWidgets.QLabel("Cover camera before capturing a background.")
         self.background_notice.setWordWrap(True)
@@ -129,8 +129,6 @@ class CameraPanel(QtWidgets.QGroupBox):
                 editor.itemAt(index).widget().hide()
             self.use_centroid.hide()
             self.center.hide()
-            self.background_button.hide()
-            self.background_notice.hide()
             self.image.setCursor(QtCore.Qt.CursorShape.ArrowCursor)
         self.reference_notice = QtWidgets.QLabel("Click the image, or enter X/Y and press Set.")
         if role == "dark_field":
@@ -536,7 +534,7 @@ class DiagnosticWindow(QtWidgets.QMainWindow):
             if item is None or (not new_frame and not panel.display_dirty):
                 continue
             frame, m = item.frame, item.measurement
-            image = frame.image
+            image = item.corrected_image if item.corrected_image is not None else frame.image
             scale = min(1.0, min(self.engine.cfg.display_width, max(1, panel.image.width()))/image.shape[1],
                         max(1, panel.image.height())/image.shape[0])
             if scale < 1:
